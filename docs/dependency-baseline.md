@@ -45,7 +45,7 @@ minimums; their lower bounds are not claims about the version selected by a froz
   [#232](https://github.com/fabian-barney/crap-typescript/issues/232).
 - Node definitions follow the oldest supported runtime, rather than latest definitions for Node 26, to
   prevent compilation against APIs unavailable on Node 22. Runtime tests cover all three supported lines.
-- The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.0 with identically
+- The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.2 with identically
   versioned coverage-v8 providers. Vite is installed explicitly; Vitest 5 makes it a required peer.
 - Vite 8.4.1 resolves Rolldown 1.3.4 with stable WASI runtime helpers. Native validation passes.
   Forced matching WASI tests on Windows still fail drive-letter config resolution. This remains a
