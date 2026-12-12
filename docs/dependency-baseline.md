@@ -90,14 +90,15 @@ guarantee. The entries propagate from five advisories:
   minimatch 10.2.6 through glob 13 and `test-exclude`, and minimatch 9.0.9 through glob 10. ESLint and
   typescript-eslint resolve the patched minimatch 11.0.12.
 
-Every path runs through Jest and its Istanbul coverage instrumentation (`babel-plugin-istanbul`), repository test
-tooling that reads trusted repository globs and configuration; restrict test and coverage configuration to trusted
-sources. Jest is also a host-runner peer of the published Jest adapter, so these residuals appear in that adapter's
+Every path runs through Jest: glob 13 directly through its packages, and `test-exclude` through its Istanbul coverage
+instrumentation (`babel-plugin-istanbul`). This is repository test tooling that reads trusted repository globs and
+configuration; restrict test and coverage configuration to trusted sources. Jest is also a host-runner peer of the published Jest adapter, so these residuals appear in that adapter's
 peer dependency closure. Fresh core/CLI runtime SBOM closures and Vitest's selected peer closure include none of the
 affected packages. Consumer graphs can differ within published ranges.
 
-`npm audit` proposes Jest 30.4.2, a downgrade from the locked 30.5.2, as the fix. Do not apply it or force glob or
-minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean audit.
+With the pinned npm 12.2.3, `npm audit` reports a fix via `npm audit fix`, but that only moves `babel-plugin-istanbul`
+to 8.0.2 and leaves all 18 entries; npm 11 instead proposes downgrading Jest to 30.4.2. Do not apply such downgrades
+or force glob or minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean audit.
 Track the advisories and re-audit after upstream updates.
 The deepmerge advisory GHSA-gcqx-w48m-w2h4 recorded for #242 is no longer reported.
 The sprintf-js advisory GHSA-hp3w-g68c-fv3c recorded for #239 was withdrawn on 2026-10-22 and is no longer reported.
