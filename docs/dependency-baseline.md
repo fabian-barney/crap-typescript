@@ -18,7 +18,7 @@ do not gain an official support commitment merely by satisfying the engine expre
 
 The private source-build toolchain requires npm 12.2.3 and Node `^22.22.2 || ^24.15.0 || >=26.0.0`.
 This is the intersection of selected direct build-tool requirements, including npm 12, ESLint, and Vitest 5.
-CI builds and tests on 22.23.5, 24.23.0, and 26.14.0. Packaging/release jobs use 24.23.0.
+CI builds and tests on 22.24.0, 24.24.0, and 26.15.0. Packaging/release jobs use 24.24.0.
 Isolated consumer jobs also exercise 22.13.0, 24.0.0, and 26.0.0 using npm 11.21.3 for installation only.
 Those jobs consume built archives without installing the private workspace.
 
@@ -29,17 +29,17 @@ minimums; their lower bounds are not claims about the version selected by a froz
 
 | Component | Selected lockfile version |
 | ---------------------------------------------- | ------------------------------------------ |
-| npm / Node definitions                         | 12.2.3 / 22.20.7                           |
+| npm / Node definitions                         | 12.2.3 / 22.20.8                           |
 | TypeScript                                     | 6.0.3                                      |
 | TOON / fast-xml-parser                         | 4.4.0 / 5.12.1                             |
-| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.1                      |
+| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.2                      |
 | Jest / ts-jest                                 | 30.5.2 / 29.4.15                           |
-| ESLint / typescript-eslint                     | 10.16.0 / 8.74.0                           |
-| Prettier / eslint-config-prettier / @eslint/js | 3.10.2 / 10.1.9 / 10.0.1                   |
+| ESLint / typescript-eslint                     | 10.17.0 / 8.75.0                           |
+| Prettier / eslint-config-prettier / @eslint/js | 3.10.2 / 10.2.0 / 10.0.1                   |
 | Cognitive TypeScript gate                      | 1.0.0, retaining its native threshold of 8 |
 | setup-node                                     | 7.2.0, pinned to its immutable commit      |
 
-- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.74.0 requires
+- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.75.0 requires
   TypeScript below 6.1, and ts-jest 29.4.15 requires below 7. Retain TypeScript 6 until the stable 7.1 API
   and the chosen tooling arrangement pass the investigation and regressions tracked in
   [#232](https://github.com/fabian-barney/crap-typescript/issues/232).
@@ -47,12 +47,12 @@ minimums; their lower bounds are not claims about the version selected by a froz
   prevent compilation against APIs unavailable on Node 22. Runtime tests cover all three supported lines.
 - The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.2 with identically
   versioned coverage-v8 providers. Vite is installed explicitly; Vitest 5 makes it a required peer.
-- Vite 8.4.1 resolves Rolldown 1.3.4 with stable WASI runtime helpers. Native validation passes.
+- Vite 8.4.2 resolves Rolldown 1.4.0 with stable WASI runtime helpers. Native validation passes.
   Forced matching WASI tests on Windows still fail drive-letter config resolution. This remains a
   merge blocker pending upstream resolution or an explicit supported-platform assessment.
 
 - Jest remains on major 30. Provider/runner installation and transformation belong to the consumer project.
-- PostCSS 8.5.33 requires nanoid `^3.3.20`; the compatible resolution is 3.3.20, rather than nanoid 6.
+- PostCSS 8.5.35 requires nanoid `^3.3.20`; the compatible resolution is 3.3.20, rather than nanoid 6.
   The obsolete global override was removed. Prerelease toolchains are excluded from this baseline.
 - checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2, and attest 4.2.2 remain current.
 
