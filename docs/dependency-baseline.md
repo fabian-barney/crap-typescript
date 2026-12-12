@@ -1,6 +1,6 @@
 # Runtime and dependency baseline
 
-Maintenance versions refreshed on 2026-11-15 for #242.
+Maintenance versions refreshed on 2026-12-12 for #248.
 
 Baseline updated on 2026-10-18 for [#233](https://github.com/fabian-barney/crap-typescript/issues/233),
 on top of the compatible-dependency update in PR #230. Historical changelog entries describe their original releases.
@@ -47,10 +47,9 @@ minimums; their lower bounds are not claims about the version selected by a froz
   prevent compilation against APIs unavailable on Node 22. Runtime tests cover all three supported lines.
 - The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.2 with identically
   versioned coverage-v8 providers. Vite is installed explicitly; Vitest 5 makes it a required peer.
-- Vite 8.4.2 resolves Rolldown 1.4.0 with stable WASI runtime helpers. Native validation passes.
-  Forced matching WASI tests on Windows still fail drive-letter config resolution. This remains a
-  merge blocker pending upstream resolution or an explicit supported-platform assessment.
-
+- Vite 8.4.2 resolves Rolldown 1.4.0. Native Rolldown bindings cover every supported CI lane, and native
+  validation passes. The optional `@rolldown/binding-wasm32-wasi` fallback is not supported: forced WASI tests
+  on Windows still fail drive-letter config resolution.
 - Jest remains on major 30. Provider/runner installation and transformation belong to the consumer project.
 - PostCSS 8.5.35 requires nanoid `^3.3.20`; the compatible resolution is 3.3.20, rather than nanoid 6.
   The obsolete global override was removed. Prerelease toolchains are excluded from this baseline.
@@ -76,29 +75,31 @@ The regression fixture and real adapter tests verify that this migration preserv
 
 ## Dependency audit and remaining risk
 
-The locked workspace audit on 2026-11-15 reports 26 affected-package entries: 22 moderate, 4 low, no high,
-and no critical findings. These counts are a dated snapshot, not a continuing security guarantee.
-The entries propagate from three advisories:
+The locked workspace audit (`npm audit --package-lock-only`) on 2026-12-12 reports 18 affected-package entries, all
+moderate, with no low, high, or critical findings. These counts are a dated snapshot, not a continuing security
+guarantee. The entries propagate from five advisories:
 
-- [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4), glob 9.0.0 through 14.0.1
-  (patched in 14.0.2): glob 13.0.7 through `@jest/reporters`, `jest-config`, and `jest-runtime`, and glob 10.5.0
+- [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4), glob 9.0.0 up to 13.0.7: glob 10.5.0
   through Istanbul's `test-exclude`.
-- [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), minimatch 7.0.0 through 11.0.0
-  (patched in 11.0.1): minimatch 10.2.6 through `@typescript-eslint/typescript-estree`, glob 13, and `test-exclude`,
-  and minimatch 9.0.9 through glob 10. ESLint itself resolves the patched minimatch 11.0.8.
-- [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4), deepmerge 4.2.0 through 4.3.1 with no
-  patched release: deepmerge 4.3.1 through `jest-config`.
+- [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), glob 13.0.5 through 14.0.5: glob 13.0.7
+  through `@jest/reporters`, `jest-config`, and `jest-runtime`.
+- [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), glob through 14.0.5: both glob 13.0.7
+  and glob 10.5.0.
+- [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), minimatch 7.0.0 up to 11.0.1, and
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4), minimatch 7.4.0 through 11.0.7:
+  minimatch 10.2.6 through glob 13 and `test-exclude`, and minimatch 9.0.9 through glob 10. ESLint and
+  typescript-eslint resolve the patched minimatch 11.0.12.
 
-Every path runs through Jest/ts-jest or typescript-eslint. Both are repository lint/test tooling that reads trusted
-repository globs and configuration; restrict lint, test, and coverage configuration to trusted sources. Jest is also a
-host-runner peer of the published Jest adapter, so these residuals appear in that adapter's peer dependency closure.
-Fresh core/CLI runtime SBOM closures and Vitest's selected peer closure include none of the affected packages.
-Consumer graphs can differ within published ranges.
+Every path runs through Jest and its Istanbul coverage instrumentation (`babel-plugin-istanbul`), repository test
+tooling that reads trusted repository globs and configuration; restrict test and coverage configuration to trusted
+sources. Jest is also a host-runner peer of the published Jest adapter, so these residuals appear in that adapter's
+peer dependency closure. Fresh core/CLI runtime SBOM closures and Vitest's selected peer closure include none of the
+affected packages. Consumer graphs can differ within published ranges.
 
-`npm audit` proposes Jest 25, ts-jest 25, and typescript-eslint 8.36.0 as fixes. Do not apply these downgrades or
-force glob or minimatch majors into the existing Jest, Istanbul, and typescript-eslint ranges to obtain an apparently
-clean audit.
+`npm audit` proposes Jest 30.4.2, a downgrade from the locked 30.5.2, as the fix. Do not apply it or force glob or
+minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean audit.
 Track the advisories and re-audit after upstream updates.
+The deepmerge advisory GHSA-gcqx-w48m-w2h4 recorded for #242 is no longer reported.
 The sprintf-js advisory GHSA-hp3w-g68c-fv3c recorded for #239 was withdrawn on 2026-10-22 and is no longer reported.
 
 ## Licenses and artifact verification
