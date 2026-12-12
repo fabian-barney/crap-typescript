@@ -92,9 +92,10 @@ guarantee. The entries propagate from five advisories:
 
 Every path runs through Jest: glob 13 directly through its packages, and `test-exclude` through its Istanbul coverage
 instrumentation (`babel-plugin-istanbul`). This is repository test tooling that reads trusted repository globs and
-configuration; restrict test and coverage configuration to trusted sources. Jest is also a host-runner peer of the published Jest adapter, so these residuals appear in that adapter's
-peer dependency closure. Fresh core/CLI runtime SBOM closures and Vitest's selected peer closure include none of the
-affected packages. Consumer graphs can differ within published ranges.
+configuration; restrict test and coverage configuration to trusted sources. Jest is also a host-runner peer of the
+published Jest adapter, so these residuals appear in that adapter's peer dependency closure. Fresh core/CLI runtime
+SBOM closures and Vitest's selected peer closure include none of the affected packages. Consumer graphs can differ
+within published ranges.
 
 With the pinned npm 12.2.3, `npm audit` reports a fix via `npm audit fix`, but that only moves `babel-plugin-istanbul`
 to 8.0.2 and leaves all 18 entries; npm 11 instead proposes downgrading Jest to 30.4.2. Do not apply such downgrades
