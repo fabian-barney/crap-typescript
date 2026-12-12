@@ -98,8 +98,9 @@ SBOM closures and Vitest's selected peer closure include none of the affected pa
 within published ranges.
 
 With the pinned npm 12.2.3, `npm audit` reports a fix via `npm audit fix`, but that only moves `babel-plugin-istanbul`
-to 8.0.2 and leaves all 18 entries; npm 11 instead proposes downgrading Jest to 30.4.2. Do not apply such downgrades
-or force glob or minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean audit.
+to 8.0.2 and leaves all 18 entries; older npm releases may instead propose downgrading Jest. Do not apply such
+downgrades or force glob or minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean
+audit.
 Track the advisories and re-audit after upstream updates.
 The deepmerge advisory GHSA-gcqx-w48m-w2h4 recorded for #242 is no longer reported.
 The sprintf-js advisory GHSA-hp3w-g68c-fv3c recorded for #239 was withdrawn on 2026-10-22 and is no longer reported.
