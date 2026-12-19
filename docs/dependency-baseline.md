@@ -1,6 +1,6 @@
 # Runtime and dependency baseline
 
-Maintenance versions refreshed on 2026-12-12 for #248.
+Maintenance versions refreshed on 2026-12-19 for #252.
 
 Baseline updated on 2026-10-18 for [#233](https://github.com/fabian-barney/crap-typescript/issues/233),
 on top of the compatible-dependency update in PR #230. Historical changelog entries describe their original releases.
@@ -18,7 +18,7 @@ do not gain an official support commitment merely by satisfying the engine expre
 
 The private source-build toolchain requires npm 12.2.3 and Node `^22.22.2 || ^24.15.0 || >=26.0.0`.
 This is the intersection of selected direct build-tool requirements, including npm 12, ESLint, and Vitest 5.
-CI builds and tests on 22.24.0, 24.24.0, and 26.15.0. Packaging/release jobs use 24.24.0.
+CI builds and tests on 22.24.0, 24.24.0, and 26.15.1. Packaging/release jobs use 24.24.0.
 Isolated consumer jobs also exercise 22.13.0, 24.0.0, and 26.0.0 using npm 11.21.3 for installation only.
 Those jobs consume built archives without installing the private workspace.
 
@@ -32,14 +32,14 @@ minimums; their lower bounds are not claims about the version selected by a froz
 | npm / Node definitions                         | 12.2.3 / 22.20.8                           |
 | TypeScript                                     | 6.0.3                                      |
 | TOON / fast-xml-parser                         | 4.4.0 / 5.12.1                             |
-| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.2                      |
+| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.4                      |
 | Jest / ts-jest                                 | 30.5.2 / 29.4.15                           |
-| ESLint / typescript-eslint                     | 10.17.0 / 8.75.0                           |
-| Prettier / eslint-config-prettier / @eslint/js | 3.10.2 / 10.2.0 / 10.0.1                   |
+| ESLint / typescript-eslint                     | 10.17.0 / 8.76.0                           |
+| Prettier / eslint-config-prettier / @eslint/js | 3.10.3 / 10.2.0 / 10.0.1                   |
 | Cognitive TypeScript gate                      | 1.0.0, retaining its native threshold of 8 |
 | setup-node                                     | 7.2.0, pinned to its immutable commit      |
 
-- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.75.0 requires
+- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.76.0 requires
   TypeScript below 6.1, and ts-jest 29.4.15 requires below 7. Retain TypeScript 6 until the stable 7.1 API
   and the chosen tooling arrangement pass the investigation and regressions tracked in
   [#232](https://github.com/fabian-barney/crap-typescript/issues/232).
@@ -47,7 +47,7 @@ minimums; their lower bounds are not claims about the version selected by a froz
   prevent compilation against APIs unavailable on Node 22. Runtime tests cover all three supported lines.
 - The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.2 with identically
   versioned coverage-v8 providers. Vite is installed explicitly; Vitest 5 makes it a required peer.
-- Vite 8.4.2 resolves Rolldown 1.4.0. Native Rolldown bindings cover every supported CI lane, and native
+- Vite 8.4.4 resolves Rolldown 1.5.1. Native Rolldown bindings cover every supported CI lane, and native
   validation passes. The optional `@rolldown/binding-wasm32-wasi` fallback is not supported: forced WASI tests
   on Windows still fail drive-letter config resolution.
 - Jest remains on major 30. Provider/runner installation and transformation belong to the consumer project.
