@@ -75,7 +75,7 @@ The regression fixture and real adapter tests verify that this migration preserv
 
 ## Dependency audit and remaining risk
 
-The locked workspace audit (`npm audit --package-lock-only`) on 2026-12-12 reports 18 affected-package entries, all
+The locked workspace audit (`npm audit --package-lock-only`) on 2026-12-21 reports 18 affected-package entries, all
 moderate, with no low, high, or critical findings. These counts are a dated snapshot, not a continuing security
 guarantee. The entries propagate from five advisories:
 
@@ -88,7 +88,7 @@ guarantee. The entries propagate from five advisories:
 - [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), minimatch 7.0.0 up to 11.0.1, and
   [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4), minimatch 7.4.0 through 11.0.7:
   minimatch 10.2.6 through glob 13 and `test-exclude`, and minimatch 9.0.9 through glob 10. ESLint and
-  typescript-eslint resolve the patched minimatch 11.0.12.
+  typescript-eslint resolve the patched minimatch 11.0.18.
 
 Every path runs through Jest: glob 13 directly through its packages, and `test-exclude` through its Istanbul coverage
 instrumentation (`babel-plugin-istanbul`). This is repository test tooling that reads trusted repository globs and
@@ -97,8 +97,8 @@ published Jest adapter, so these residuals appear in that adapter's peer depende
 SBOM closures and Vitest's selected peer closure include none of the affected packages. Consumer graphs can differ
 within published ranges.
 
-With the pinned npm 12.2.3, `npm audit` reports a fix via `npm audit fix`, but that only moves `babel-plugin-istanbul`
-to 8.0.2 and leaves all 18 entries; older npm releases may instead propose downgrading Jest. Do not apply such
+With the pinned npm 12.2.3, `npm audit` reports a fix via `npm audit fix`, but running it changes nothing in this
+lockfile and leaves all 18 entries; older npm releases may instead propose downgrading Jest. Do not apply such
 downgrades or force glob or minimatch majors into the existing Jest and Istanbul ranges to obtain an apparently clean
 audit.
 Track the advisories and re-audit after upstream updates.
