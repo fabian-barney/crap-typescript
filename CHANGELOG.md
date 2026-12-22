@@ -42,7 +42,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 ### Added
 
 - Add the `counter_conflict` coverage-unknown reason and the optional `MethodDescriptor.nestedParameterSpans`
-  and `MethodDescriptor.functionSpan` fields, which `parseFileMethods` fills (#254).
+  and `MethodDescriptor.functionSpan` fields, which `parseFileMethods` fills. When a descriptor lacks
+  `functionSpan` and the report is V8-based or matches it to a whole-function span, every function in its file
+  reports `counter_conflict` (#254).
 
 ## [2.0.2] - 2026-11-15
 

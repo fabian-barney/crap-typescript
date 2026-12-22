@@ -193,6 +193,7 @@ Statement and branch attribution:
 - a counter whose start is known but whose end line is missing or invalid is attributed by its start line under the same line rule
 - a counter without any usable location makes every function in the file report `N/A` (`counter_conflict`), with one warning for the file; a reversed line range counts as unusable
 - for a function descriptor without nested parameter spans, for example one built outside `parseFileMethods`, default-value branches inside its body are contested
+- when a function descriptor lacks its function span, for example one built outside `parseFileMethods`, and the report is V8-based or matches it to a whole-function span, every function in the file reports `counter_conflict`: the rules for those spans need every function's span (a V8 report in which nothing ran still reports `0%`)
 - statement coverage is the fraction of attributable statements whose hit count is greater than `0`
 - branch coverage is the fraction of attributable branch outcomes whose hit count is greater than `0`
 

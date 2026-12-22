@@ -75,6 +75,9 @@ export function coverageForMethods(
   if (v8Report && nothingRan(fileCoverage)) {
     return methods.map((method) => computeMethodCoverage(method, [], zeroCallCountFor(method)));
   }
+  if (functionSpansMissing(methods, matches, v8Report)) {
+    return methods.map((method) => unavailableMethodCoverage(method, "counter_conflict"));
+  }
 
   const attributedMethods = withInheritedCallCounts(
     methods,
@@ -85,6 +88,17 @@ export function coverageForMethods(
   const attribution = attributeCounters(attributedMethods, fileCoverage);
   return methods.map((method, index) =>
     methodCoverage(method, matches[index], attributedMethods[index]!, attribution, index)
+  );
+}
+
+/**
+ * The rules for V8 reports and whole-function spans need every function's span: without one, a function's call count
+ * cannot be told from its parent's counters. A descriptor an API consumer built may lack it.
+ */
+function functionSpansMissing(methods: MethodDescriptor[], matches: FnMapMatch[], v8Report: boolean): boolean {
+  return (
+    methods.some((method) => method.functionSpan === undefined) &&
+    (v8Report || matches.some((match) => match?.wholeFunction === true))
   );
 }
 

@@ -728,6 +728,72 @@ describe("whole-function spans from V8-based reports", () => {
     expect(reasons([withoutFunctionSpan], topLevelCoverage({ wholeFunction: true }))).toEqual(["counter_conflict"]);
   });
 
+  describe("a V8 report scored for a descriptor without its function span", () => {
+    const source = `export const tools = {
+  scale: (value: number, factor: number): number => {
+    return factor > 0 ? value * factor : value;
+  },
+};
+`;
+    const scaleSpan = { startLine: 2, startColumn: 9, endLine: 4, endColumn: 3 };
+    // v8-to-istanbul: scale never ran, so it has an fnMap entry with f 0 and no range. Lines 2 and 4 continue past
+    // it and keep the default count 1.
+    const report = (hits: number[]): FileCoverage => ({
+      functions: [{ name: "scale", span: scaleSpan, spanSource: "loc", wholeFunction: true, hits: 0 }],
+      statements: v8LineStatements(source, hits),
+      branches: hits.every((count) => count === 0) ? [{ span: scaleSpan, hits: [0], kind: "branch" }] : []
+    });
+    const withoutFunctionSpan = async () => {
+      const [parsed] = await parseSource(source);
+      expect(parsed!.functionSpan).toEqual(scaleSpan);
+      const { functionSpan: _ignored, ...descriptor } = parsed!;
+      return descriptor;
+    };
+
+    it("scores the function by its V8 rules when its descriptor has the span", async () => {
+      expect(reasons(await parseSource(source), report([1, 1, 0, 1, 1]))).toEqual([0]);
+    });
+
+    it("reports counter_conflict when the descriptor lacks it, because none of the V8 rules can apply", async () => {
+      expect(reasons([await withoutFunctionSpan()], report([1, 1, 0, 1, 1]))).toEqual(["counter_conflict"]);
+    });
+
+    it("still reports 0% for it in a file where nothing ran", async () => {
+      expect(reasons([await withoutFunctionSpan()], report([0, 0, 0, 0, 0]))).toEqual([0]);
+    });
+
+    it("reports counter_conflict for every function in a V8 report once one descriptor lacks it", async () => {
+      const computed = `const KEY = "sign";
+export const pick = { [KEY]: (value: number): number => (value > 0 ? 1 : 0) };
+export function ping(): number {
+  return 1;
+}
+`;
+      const [sign, ping] = await parseSource(computed);
+      const signSpan = { startLine: 2, startColumn: 29, endLine: 2, endColumn: 75 };
+      const pingSpan = { startLine: 3, startColumn: 0, endLine: 5, endColumn: 1 };
+      expect(sign!.functionSpan).toEqual(signSpan);
+      expect(ping!.functionSpan).toEqual(pingSpan);
+      const ran: FileCoverage = {
+        functions: [{ name: "ping", span: pingSpan, spanSource: "loc", wholeFunction: true, hits: 1 }],
+        statements: v8LineStatements(computed, [1, 1, 1, 1, 1]),
+        branches: [
+          { span: signSpan, hits: [1], kind: "branch" },
+          { span: { startLine: 2, startColumn: 73, endLine: 2, endColumn: 74 }, hits: [0], kind: "branch" },
+          { span: pingSpan, hits: [1], kind: "branch" }
+        ]
+      };
+      expect(reasons([sign!, ping!], ran)).toEqual([50, 100]);
+
+      // Without its span, the computed member's call count cannot be told from the counters around it: it would score
+      // 0% instead of 50%. The rules that keep a child's call count from its parent need the child's span too, so no
+      // function in the file is scored.
+      const { functionSpan: _ignored, ...withoutSpan } = sign!;
+      expect(reasons([withoutSpan], ran)).toEqual(["counter_conflict"]);
+      expect(reasons([withoutSpan, ping!], ran)).toEqual(["counter_conflict", "counter_conflict"]);
+    });
+  });
+
   const NESTED = `export function outer(values: number[]): number {
   const double = (value: number): number => {
     return value * 2;
