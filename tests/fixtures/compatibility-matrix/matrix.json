@@ -789,6 +789,44 @@
           "unknownReason": null
         }
       ]
+    },
+    {
+      "name": "Jest v8 coverage through babel-jest of computed members that end an object literal",
+      "fixture": "compatibility-matrix/jest-v8-babel-computed-members",
+      "notes": [
+        "Real output of Jest 30 with babel-jest (@babel/preset-typescript) and coverageProvider v8. Babel drops the trailing comma after the last property, so the call-count ranges of [Symbol.iterator] (4:4-9:6) and get [key] (17:4-19:6) end one column past their functions, at the end of the last line.",
+        "[Symbol.iterator]: complexity 3; body lines 5-9 hit 1,0,0,1,1 -> statements 3/5 = 60%; branches: call count 1/1, the if block 0/1, the ternary alternative 0/1 -> 1/3; coverage is the lower 33.3%; CRAP 9 * (2/3)^3 + 3 = 5.667.",
+        "get [key]: complexity 2; body lines 18-19 covered -> 100%; branches: call count 1/1 and the unused alternative 0/1 -> 50%; CRAP 2.5.",
+        "makeCursor and makeLabel: complexity 1, every body line and their call counts covered -> 100%; CRAP 1. The highest score, 5.667, passes the default threshold 6.",
+        "Before #254: makeCursor and makeLabel statement_unattributed, [Symbol.iterator] 50%, get [key] 66.7%. An intermediate #254 revision required the range to end exactly with the function and credited both call counts to the enclosing function: 0% and CRAP 12 and 6, failing the gate."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "makeCursor",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "[Symbol.iterator]",
+          "coverage": 33.3,
+          "crapScore": 5.667,
+          "unknownReason": null
+        },
+        {
+          "name": "makeLabel",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "get [key]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
     }
   ]
 }

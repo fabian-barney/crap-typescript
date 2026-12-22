@@ -25,6 +25,12 @@ import type { MethodCoverage } from "./coverageNormalization.js";
 /** The branch type v8-to-istanbul gives every V8 range, including the range of a whole function. */
 const V8_RANGE_KIND = "branch";
 
+/** A method prepared for counter ownership, plus what its coverage needs to know about its V8 call count. */
+interface AttributedMethod extends OwnershipMethod {
+  /** A V8 report without an fnMap entry or an identifiable call-count range for this function. */
+  callCountUnknown: boolean;
+}
+
 interface CounterAttribution {
   statements: StatementCoverageUnit[][];
   branches: BranchCoverageUnit[][];
@@ -41,11 +47,14 @@ export function coverageForMethods(
   }
 
   const matches = matchMethods(methods, fileCoverage);
-  const ownershipMethods = methods.map((method, index) =>
-    toOwnershipMethod(method, matches[index], fileCoverage.branches)
+  const v8Report = fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND);
+  const attributedMethods = methods.map((method, index) =>
+    toAttributedMethod(method, matches[index], fileCoverage.branches, v8Report)
   );
-  const attribution = attributeCounters(ownershipMethods, fileCoverage);
-  return methods.map((method, index) => methodCoverage(method, matches[index], attribution, index));
+  const attribution = attributeCounters(attributedMethods, fileCoverage);
+  return methods.map((method, index) =>
+    methodCoverage(method, matches[index], attributedMethods[index]!, attribution, index)
+  );
 }
 
 /** True when the report holds a counter without any usable location, which makes every attribution in the file unsafe. */
@@ -65,14 +74,37 @@ function matchMethods(methods: MethodDescriptor[], fileCoverage: FileCoverage): 
   return methods.map((method) => matchFunctionCoverage(method, context));
 }
 
-function toOwnershipMethod(method: MethodDescriptor, match: FnMapMatch, branches: BranchCoverageUnit[]): OwnershipMethod {
+function toAttributedMethod(
+  method: MethodDescriptor,
+  match: FnMapMatch,
+  branches: BranchCoverageUnit[],
+  v8Report: boolean
+): AttributedMethod {
   const wholeFunctionSpan = wholeFunctionSpanOf(method, match, branches);
+  const callCountUnknown = v8Report && match === undefined && wholeFunctionSpan === null;
   return {
     bodySpan: method.bodySpan,
-    effectiveSpan: match ? clampToBodyEnd(match.span, method.bodySpan) : method.bodySpan,
+    effectiveSpan: effectiveSpanOf(method, match, callCountUnknown),
     parameterSpans: method.nestedParameterSpans,
+    callCountUnknown,
     ...(wholeFunctionSpan ? { wholeFunctionSpan } : {})
   };
+}
+
+/**
+ * The span through which Istanbul claims counters for a method. A function whose V8 call count cannot be identified
+ * also claims its declaration header, so a range starting there is contested with the enclosing function instead of
+ * silently crediting it.
+ */
+function effectiveSpanOf(method: MethodDescriptor, match: FnMapMatch, callCountUnknown: boolean): SourceSpan {
+  if (match) {
+    return clampToBodyEnd(match.span, method.bodySpan);
+  }
+  const functionSpan = method.functionSpan;
+  if (callCountUnknown && functionSpan) {
+    return { ...method.bodySpan, startLine: functionSpan.startLine, startColumn: functionSpan.startColumn };
+  }
+  return method.bodySpan;
 }
 
 function wholeFunctionSpanOf(
@@ -88,7 +120,8 @@ function wholeFunctionSpanOf(
 
 /**
  * V8-based converters list no fnMap entry for a function without a name, such as a computed method, but still report
- * its call count as a branch over the whole function: one that starts inside its declaration and ends where it ends.
+ * its call count as a branch over the whole function: one that starts inside its declaration and ends where it ends,
+ * or later on its last line when the generated code maps nothing after the function there.
  */
 function unnamedFunctionRange(method: MethodDescriptor, branches: BranchCoverageUnit[]): SourceSpan | null {
   const functionSpan = method.functionSpan;
@@ -100,13 +133,13 @@ function unnamedFunctionRange(method: MethodDescriptor, branches: BranchCoverage
     (branch) =>
       branch.kind === V8_RANGE_KIND &&
       spanContainsPosition(declaration, spanStart(branch.span)) &&
-      endsTogether(branch.span, functionSpan)
+      endsOnLastLine(branch.span, functionSpan)
   );
   return ranges.length === 1 ? ranges[0]!.span : null;
 }
 
-function endsTogether(left: SourceSpan, right: SourceSpan): boolean {
-  return comparePosition(left.endLine, left.endColumn, right.endLine, right.endColumn) === 0;
+function endsOnLastLine(range: SourceSpan, functionSpan: SourceSpan): boolean {
+  return range.endLine === functionSpan.endLine && range.endColumn >= functionSpan.endColumn;
 }
 
 /** The function's own declaration before its body: modifiers, name, parameters and return type. */
@@ -234,14 +267,24 @@ function applyOwnership(
 function methodCoverage(
   method: MethodDescriptor,
   match: FnMapMatch,
+  attributedMethod: AttributedMethod,
   attribution: CounterAttribution,
   index: number
 ): MethodCoverage {
   if (match === null) {
     return unavailableMethodCoverage(method, "fnmap_conflict");
   }
-  if (attribution.conflicted[index]) {
+  const statements = attribution.statements[index]!;
+  const branches = attribution.branches[index]!;
+  if (attribution.conflicted[index] || (attributedMethod.callCountUnknown && ran(statements, branches))) {
     return unavailableMethodCoverage(method, "counter_conflict");
   }
-  return computeMethodCoverage(method, attribution.statements[index]!, attribution.branches[index]!);
+  return computeMethodCoverage(method, statements, branches);
+}
+
+/** A function that ran always has a V8 call count; without it, its own coverage would miss that counter. */
+function ran(statements: StatementCoverageUnit[], branches: BranchCoverageUnit[]): boolean {
+  return (
+    statements.some((statement) => statement.hits > 0) || branches.some((branch) => branch.hits.some((hits) => hits > 0))
+  );
 }

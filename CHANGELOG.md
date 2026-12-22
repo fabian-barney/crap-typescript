@@ -28,7 +28,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   `N/A` (#254).
 - Recognize `fnMap` spans that cover the whole function, as Jest's `v8` provider and c8 report them, so their
   functions keep numeric scores under the new attribution rules. Computed methods without `fnMap` entries are
-  measured from their V8 call-count range instead of an enclosing initializer span (#254).
+  measured from their V8 call-count range instead of an enclosing initializer span; when that range cannot be
+  identified, a method that ran reports `N/A` (#254).
 
 ### Added
 

@@ -6,6 +6,7 @@ import { analyzeProject } from "../src/analyzeProject";
 import type { FileCoverage, FunctionCoverageUnit } from "../src/coverageUnits";
 import { coverageForMethods, parseCoverageReport } from "../src/istanbul";
 import { parseFileMethods } from "../src/parser";
+import { MAX_COLUMN } from "../src/sourceSpans";
 import type { MethodDescriptor, SourceSpan } from "../src/types";
 import { createTempDir, disposeTempDir, writeProjectFiles } from "./testUtils";
 
@@ -843,6 +844,71 @@ export class Registry {
         ]
       })
     ).toEqual([50]);
+  });
+
+  describe("computed members that end an object literal", () => {
+    const source = `export function makeCursor(items: number[]) {
+  return {
+    [Symbol.iterator](): Iterator<number> {
+      return items.length > 1 ? items.slice(1)[Symbol.iterator]() : items[Symbol.iterator]();
+    },
+  };
+}
+`;
+    const outerSpan = { startLine: 1, startColumn: 7, endLine: 7, endColumn: 1 };
+    const outerFunction = { name: "makeCursor", span: outerSpan, spanSource: "loc" as const, wholeFunction: true as const };
+    const lineStatements = (hits: number[]): FileCoverage["statements"] =>
+      hits.map((lineHits, index) => ({
+        span: { startLine: index + 1, startColumn: 0, endLine: index + 1, endColumn: MAX_COLUMN },
+        hits: lineHits
+      }));
+    const alternative = { span: { startLine: 4, startColumn: 68, endLine: 4, endColumn: 92 }, hits: [0], kind: "branch" };
+
+    it("accepts a call-count range that ends past the method on its last line", async () => {
+      const methods = await parseSource(source);
+      expect(methods.map((method) => method.displayName)).toEqual(["makeCursor", "[Symbol.iterator]"]);
+      expect(methods[1]!.functionSpan).toEqual({ startLine: 3, startColumn: 4, endLine: 5, endColumn: 5 });
+
+      expect(
+        reasons(methods, {
+          functions: [outerFunction],
+          statements: lineStatements([1, 1, 1, 1, 1, 1, 1]),
+          branches: [
+            { span: outerSpan, hits: [1], kind: "branch" },
+            { span: { startLine: 3, startColumn: 4, endLine: 5, endColumn: 6 }, hits: [1], kind: "branch" },
+            alternative
+          ]
+        })
+      ).toEqual([100, 50]);
+    });
+
+    it("contests a range in the header of a method whose call count cannot be identified", async () => {
+      const methods = await parseSource(source);
+
+      expect(
+        reasons(methods, {
+          functions: [outerFunction],
+          statements: lineStatements([1, 1, 1, 1, 1, 1, 1]),
+          branches: [
+            { span: outerSpan, hits: [1], kind: "branch" },
+            { span: { startLine: 3, startColumn: 4, endLine: 6, endColumn: 4 }, hits: [1], kind: "branch" },
+            alternative
+          ]
+        })
+      ).toEqual(["counter_conflict", "counter_conflict"]);
+    });
+
+    it("reports N/A for a method that ran without a call-count range, and 0% for one that never ran", async () => {
+      const methods = await parseSource(source);
+      const withoutMethodRange = (lineHits: number[]): FileCoverage => ({
+        functions: [outerFunction],
+        statements: lineStatements(lineHits),
+        branches: [{ span: outerSpan, hits: [1], kind: "branch" }]
+      });
+
+      expect(reasons(methods, withoutMethodRange([1, 1, 1, 1, 1, 1, 1]))).toEqual([100, "counter_conflict"]);
+      expect(reasons(methods, withoutMethodRange([1, 1, 1, 0, 0, 1, 1]))).toEqual([100, 0]);
+    });
   });
 
   it("leaves a line that extends past a one-line function to the code around it", async () => {
