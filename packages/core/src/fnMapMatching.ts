@@ -26,7 +26,9 @@ export interface FnMapMatchingContext {
 type Matcher = () => FnMapMatch;
 
 export function matchFunctionCoverage(method: MethodDescriptor, context: FnMapMatchingContext): FnMapMatch {
-  const functions = context.functions.filter((entry) => !startsInBody(entry, method.bodySpan));
+  const functions = context.functions.filter(
+    (entry) => !startsInBody(entry, method.bodySpan) && !enclosesFunction(entry, method)
+  );
   const candidates = { ...context, functions };
   return firstDefinedMatch([
     () => matchByCandidateSpans(method.bodySpan, candidates),
@@ -144,6 +146,19 @@ function matchByContainingSpan(method: MethodDescriptor, functions: FunctionCove
   const methodSpan = normalizeMethodSpanForFnMap(method.bodySpan);
   return uniqueMatchOutcome(
     functions.filter((entry) => !coversEnclosingFunction(entry, method) && spanContains(entry.span, methodSpan))
+  );
+}
+
+/**
+ * A whole-function span that starts before a method's first token and ends after its last one is an enclosing
+ * function's, such as that of the function returning it. One that ends with the method may be the method's own,
+ * mapped too far left, so only the containing match, which cannot tell them apart, ignores it.
+ */
+function enclosesFunction(entry: FunctionCoverageUnit, method: MethodDescriptor): boolean {
+  const functionSpan = method.functionSpan;
+  return (
+    coversEnclosingFunction(entry, method) &&
+    comparePosition(entry.span.endLine, entry.span.endColumn, functionSpan!.endLine, functionSpan!.endColumn) > 0
   );
 }
 

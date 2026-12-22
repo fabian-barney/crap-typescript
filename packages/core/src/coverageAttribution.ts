@@ -67,15 +67,20 @@ export function coverageForMethods(
     return methods.map((method) => unavailableMethodCoverage(method, fileUnknownReason));
   }
 
-  const v8Report = isV8Report(fileCoverage);
+  const matches = matchMethods(methods, fileCoverage);
+  const wholeFunctionSpans = methods.map((method, index) =>
+    wholeFunctionSpanOf(method, matches[index], fileCoverage.branches)
+  );
+  const v8Report = isV8Report(fileCoverage, methods, wholeFunctionSpans);
   if (v8Report && nothingRan(fileCoverage)) {
     return methods.map((method) => computeMethodCoverage(method, [], zeroCallCountFor(method)));
   }
 
-  const matches = matchMethods(methods, fileCoverage);
   const attributedMethods = withInheritedCallCounts(
     methods,
-    methods.map((method, index) => toAttributedMethod(method, matches[index], fileCoverage.branches, v8Report))
+    methods.map((method, index) =>
+      toAttributedMethod(method, matches[index], wholeFunctionSpans[index]!, fileCoverage.branches, v8Report)
+    )
   );
   const attribution = attributeCounters(attributedMethods, fileCoverage);
   return methods.map((method, index) =>
@@ -83,9 +88,19 @@ export function coverageForMethods(
   );
 }
 
-/** Only v8-to-istanbul writes `branch` ranges. */
-function isV8Report(fileCoverage: FileCoverage): boolean {
-  return fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND);
+/**
+ * Only V8-based converters write `branch` ranges, and whole-function spans that reach a function's last line: the
+ * latter mark a V8 report even in a module where no function ran, which therefore has no range.
+ */
+function isV8Report(
+  fileCoverage: FileCoverage,
+  methods: MethodDescriptor[],
+  wholeFunctionSpans: (SourceSpan | null)[]
+): boolean {
+  return (
+    fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND) ||
+    methods.some((method, index) => ownV8Range(method.functionSpan, wholeFunctionSpans[index]!) !== null)
+  );
 }
 
 /**
@@ -147,10 +162,10 @@ function matchMethods(methods: MethodDescriptor[], fileCoverage: FileCoverage): 
 function toAttributedMethod(
   method: MethodDescriptor,
   match: FnMapMatch,
+  wholeFunctionSpan: SourceSpan | null,
   branches: BranchCoverageUnit[],
   v8Report: boolean
 ): AttributedMethod {
-  const wholeFunctionSpan = wholeFunctionSpanOf(method, match, branches);
   return {
     bodySpan: method.bodySpan,
     effectiveSpan: match ? clampToBodyEnd(match.span, method.bodySpan) : method.bodySpan,

@@ -1133,38 +1133,110 @@ export const Activatable = (Base: Ctor) =>
     ).toEqual([50]);
   });
 
-  it("contests a V8 range in the header of a function with ambiguous fnMap entries", async () => {
+  describe("one-line methods nested in each other", () => {
     const source = `const K = "k";
 const J = "j";
 export function nestedOneLine(flag: boolean) {
   const o = { [K](x: number) { const p = { [J](y: number) { return y > 0 ? y : -y; } }; return flag ? p[J](x) : 0; } }; return o[K](2);
 }
 `;
-    const methods = await parseSource(source);
     const outerSpan = { startLine: 3, startColumn: 0, endLine: 5, endColumn: 1 };
     const oSpan = { startLine: 4, startColumn: 14, endLine: 4, endColumn: 116 };
     const pSpan = { startLine: 4, startColumn: 43, endLine: 4, endColumn: 84 };
-    expect(methods.map((method) => method.displayName)).toEqual(["nestedOneLine", "o[K]", "o.p[J]"]);
-    expect(methods.map((method) => method.functionSpan)).toEqual([outerSpan, oSpan, pSpan]);
+    const report = (extraFunctions: FunctionCoverageUnit[] = []): FileCoverage => ({
+      functions: [
+        { name: "nestedOneLine", span: outerSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+        { name: "o", span: oSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+        { name: "p", span: pSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+        ...extraFunctions
+      ],
+      statements: v8LineStatements(source, [1, 1, 1, 1, 1]),
+      branches: [
+        { span: outerSpan, hits: [1], kind: "branch" },
+        { span: oSpan, hits: [1], kind: "branch" },
+        { span: { startLine: 4, startColumn: 110, endLine: 4, endColumn: 113 }, hits: [0], kind: "branch" },
+        { span: pSpan, hits: [1], kind: "branch" },
+        { span: { startLine: 4, startColumn: 77, endLine: 4, endColumn: 81 }, hits: [0], kind: "branch" }
+      ]
+    });
 
-    // p[J]'s entries are ambiguous, so its call count, which starts in its header, could also be o[K]'s counter.
+    it("match their own entries, never the enclosing ones", async () => {
+      const methods = await parseSource(source);
+      expect(methods.map((method) => method.displayName)).toEqual(["nestedOneLine", "o[K]", "o.p[J]"]);
+      expect(methods.map((method) => method.functionSpan)).toEqual([outerSpan, oSpan, pSpan]);
+
+      // Each has its call count and one untaken arm: 50%.
+      expect(reasons(methods, report())).toEqual([100, 50, 50]);
+    });
+
+    it("contest a V8 range in the header of a function with ambiguous fnMap entries", async () => {
+      // A merged variant maps p one column further, so p[J]'s entries are ambiguous. Its call count, which starts in
+      // its header, could then also be o[K]'s counter.
+      const shifted = { ...pSpan, startColumn: 44 };
+      const methods = await parseSource(source);
+      const variant: FunctionCoverageUnit = { ...report().functions[2]!, span: shifted };
+      expect(reasons(methods, report([variant]))).toEqual([100, "counter_conflict", "fnmap_conflict"]);
+    });
+  });
+
+  it("gives a function in a one-line function that never ran its zero call count", async () => {
+    const source = `export const ping = (): number => 1;
+
+export const mk = (m: number) => ({ f: (x: number) => (x > m ? 1 : x || 2) });
+`;
+    const methods = await parseSource(source);
+    const pingSpan = { startLine: 1, startColumn: 20, endLine: 1, endColumn: 35 };
+    const mkSpan = { startLine: 3, startColumn: 18, endLine: 3, endColumn: 77 };
+    expect(methods.map((method) => method.displayName)).toEqual(["ping", "mk", "f"]);
+    expect(methods.map((method) => method.functionSpan)).toEqual([
+      pingSpan,
+      mkSpan,
+      { startLine: 3, startColumn: 39, endLine: 3, endColumn: 74 }
+    ]);
+
+    // mk's entry encloses f on both sides, so it is never f's own; f inherits mk's zero call count.
     expect(
       reasons(methods, {
         functions: [
-          { name: "nestedOneLine", span: outerSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
-          { name: "o", span: oSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
-          { name: "p", span: pSpan, spanSource: "loc", wholeFunction: true, hits: 1 }
+          { name: "ping", span: pingSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "mk", span: mkSpan, spanSource: "loc", wholeFunction: true, hits: 0 }
         ],
-        statements: v8LineStatements(source, [1, 1, 1, 1, 1]),
-        branches: [
-          { span: outerSpan, hits: [1], kind: "branch" },
-          { span: oSpan, hits: [1], kind: "branch" },
-          { span: { startLine: 4, startColumn: 110, endLine: 4, endColumn: 113 }, hits: [0], kind: "branch" },
-          { span: pSpan, hits: [1], kind: "branch" },
-          { span: { startLine: 4, startColumn: 77, endLine: 4, endColumn: 81 }, hits: [0], kind: "branch" }
-        ]
+        statements: v8LineStatements(source, [1, 1, 1]),
+        branches: [{ span: pingSpan, hits: [1], kind: "branch" }]
       })
-    ).toEqual([100, "counter_conflict", "fnmap_conflict"]);
+    ).toEqual([100, 0, 0]);
+  });
+
+  it("treats a report as V8-based when a whole-function entry reaches its function's last line", async () => {
+    const source = `export const DEFAULT_SIZE = 3;
+
+export class Grid {
+  size = DEFAULT_SIZE;
+
+  cell = (n: number): number => (n > this.size ? this.size : n < 0 ? 0 : n);
+
+  area(): number {
+    return this.size * this.size;
+  }
+}
+`;
+    const methods = await parseSource(source);
+    const areaSpan = { startLine: 8, startColumn: 2, endLine: 10, endColumn: 3 };
+    const classSpan = { startLine: 3, startColumn: 0, endLine: 11, endColumn: 1 };
+    expect(methods.map((method) => method.displayName)).toEqual(["Grid.cell", "Grid.area"]);
+
+    // No function ran, so the report has no V8 range. Below ES2022 the class-field arrow has no entry of its own and
+    // its only line starts in its header: N/A with a warning, not a silent one.
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "Grid", span: classSpan, spanSource: "loc", wholeFunction: true, hits: 0 },
+          { name: "area", span: areaSpan, spanSource: "loc", wholeFunction: true, hits: 0 }
+        ],
+        statements: v8LineStatements(source, [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        branches: []
+      })
+    ).toEqual(["counter_conflict", 0]);
   });
 
   describe("functions defined in a function that never ran", () => {
@@ -1277,7 +1349,7 @@ export class Pricing {
       // An Istanbul report can lack the counters of a function that ran, for one under an ignore hint.
       const results = reasons(await parseSource(source), emptyReport([0, 0, 0, 0, 0, 0, 0, 0]));
       expect(results).not.toEqual([0, 100, 0]);
-      expect(results[0]).toBe("counter_conflict");
+      expect(results[0]).toBe("statement_unattributed");
     });
   });
 
