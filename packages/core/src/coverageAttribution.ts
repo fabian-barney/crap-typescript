@@ -4,11 +4,19 @@ import { impreciseCounterOwnership, preciseCounterOwnership } from "./counterOwn
 import type { CounterOwnership, OwnershipMethod } from "./counterOwnership.js";
 import { matchFunctionCoverage } from "./fnMapMatching.js";
 import type { FnMapMatch } from "./fnMapMatching.js";
-import { comparePosition, lineRangeContainsLine, lineRangesOverlap, spanStart, wholeLineSpan } from "./sourceSpans.js";
+import {
+  comparePosition,
+  lineRangeContainsLine,
+  lineRangesOverlap,
+  spanContainsPosition,
+  spanStart,
+  wholeLineSpan
+} from "./sourceSpans.js";
 import type { LineRange } from "./sourceSpans.js";
 import type {
   BranchCoverageUnit,
   FileCoverage,
+  FunctionCoverageUnit,
   StatementCoverageUnit,
   UncertainCoverageCounter
 } from "./coverageUnits.js";
@@ -53,11 +61,31 @@ function matchMethods(methods: MethodDescriptor[], fileCoverage: FileCoverage): 
 }
 
 function toOwnershipMethod(method: MethodDescriptor, match: FnMapMatch): OwnershipMethod {
+  const wholeFunctionSpan = match ? declarationAnchoredSpan(method, match) : null;
   return {
     bodySpan: method.bodySpan,
     effectiveSpan: match ? clampToBodyEnd(match.span, method.bodySpan) : method.bodySpan,
-    parameterSpans: method.nestedParameterSpans
+    parameterSpans: method.nestedParameterSpans,
+    ...(wholeFunctionSpan ? { wholeFunctionSpan } : {})
   };
+}
+
+/**
+ * V8-based reports describe a function from its first token, so their span legitimately starts before the body. Such a
+ * span is trusted for the declaration only when it starts inside it: at or after the function's first token, before
+ * the body.
+ */
+function declarationAnchoredSpan(method: MethodDescriptor, match: FunctionCoverageUnit): SourceSpan | null {
+  const functionSpan = method.functionSpan;
+  if (!functionSpan || !isTrustedWholeFunctionEntry(match)) {
+    return null;
+  }
+  const declaration = { ...functionSpan, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
+  return spanContainsPosition(declaration, spanStart(match.span)) ? match.span : null;
+}
+
+function isTrustedWholeFunctionEntry(entry: FunctionCoverageUnit): boolean {
+  return entry.wholeFunction === true && entry.nameConflict !== true;
 }
 
 /** A reported end past the body end (trailing whitespace, unknown end column) must never claim foreign counters. */
@@ -77,11 +105,11 @@ function attributeCounters(methods: OwnershipMethod[], fileCoverage: FileCoverag
   };
 
   for (const statement of fileCoverage.statements) {
-    const ownership = preciseCounterOwnership(methods, spanStart(statement.span), undefined);
+    const ownership = preciseCounterOwnership(methods, statement.span, undefined);
     applyOwnership(attribution, ownership, (owner) => attribution.statements[owner]!.push(statement));
   }
   for (const branch of fileCoverage.branches) {
-    const ownership = preciseCounterOwnership(methods, spanStart(branch.span), branch.kind);
+    const ownership = preciseCounterOwnership(methods, branch.span, branch.kind);
     applyOwnership(attribution, ownership, (owner) => attribution.branches[owner]!.push(branch));
   }
   attributeUncertainCounters(methods, fileCoverage, attribution);

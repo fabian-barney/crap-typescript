@@ -68,6 +68,11 @@ export interface MethodDescriptor {
    * belong to no function body. When absent, the structure is unknown and such counters cannot be excluded reliably.
    */
   nestedParameterSpans?: SourceSpan[];
+  /**
+   * The whole function-like node, from its first token (decorators and modifiers included) to its end. Coverage reports
+   * built from V8 data describe functions this way; the part before the body is the function's own declaration.
+   */
+  functionSpan?: SourceSpan;
   expectsStatementCoverage: boolean;
   expectsBranchCoverage: boolean;
 }

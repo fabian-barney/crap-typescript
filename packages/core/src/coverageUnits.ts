@@ -27,6 +27,11 @@ export interface FunctionCoverageUnit {
   spanSource?: FunctionSpanSource;
   /** Set when merged variants of one function disagree on its name; the name is then unusable for matching. */
   nameConflict?: true;
+  /**
+   * Set when `decl` and `loc` are the same precise span. V8-based converters such as v8-to-istanbul report a function
+   * this way, from its first token to its end, instead of only its body.
+   */
+  wholeFunction?: true;
 }
 
 /**

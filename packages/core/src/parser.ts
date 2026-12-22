@@ -220,6 +220,7 @@ function buildMethodDescriptor(
     endLine,
     complexity: countCyclomaticComplexity(node),
     bodySpan: toSourceSpan(bodyNode, sourceFile),
+    functionSpan: toSourceSpan(node, sourceFile),
     expectsStatementCoverage: hasAttributableStatements(bodyNode),
     expectsBranchCoverage: hasAttributableBranches(bodyNode)
   };

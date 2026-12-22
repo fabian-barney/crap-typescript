@@ -23,11 +23,15 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 - Keep counters with unknown or invalid columns instead of dropping or merging them; they are attributed
   by line only when that is unambiguous (#254).
 - Select the canonical entry of duplicate `fnMap` entries independently of report order (#254).
+- Read column `-1` from V8-based converters as the start of its line, and locate counters without a usable end
+  line by their start line instead of making the whole file `N/A` (#254).
+- Recognize `fnMap` spans that cover the whole function, as Jest's `v8` provider and c8 report them, so their
+  functions keep numeric scores under the new attribution rules (#254).
 
 ### Added
 
-- Add the `counter_conflict` coverage-unknown reason and the optional
-  `MethodDescriptor.nestedParameterSpans` field, which `parseFileMethods` fills (#254).
+- Add the `counter_conflict` coverage-unknown reason and the optional `MethodDescriptor.nestedParameterSpans`
+  and `MethodDescriptor.functionSpan` fields, which `parseFileMethods` fills (#254).
 
 ## [2.0.2] - 2026-11-15
 

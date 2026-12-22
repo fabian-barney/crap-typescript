@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { isAbsolutePath, normalizePathForMatch } from "./utils.js";
-import { MAX_COLUMN, comparePosition, stringifySpan } from "./sourceSpans.js";
+import { MAX_COLUMN, comparePosition, spansEqual, stringifySpan } from "./sourceSpans.js";
 import type { LineRange } from "./sourceSpans.js";
 import type { SourceSpan } from "./types.js";
 import type {
@@ -224,13 +224,18 @@ function classifyBranchLocation(branchValue: JsonRecord): CounterLocation {
   return line === null ? UNLOCATABLE : { precision: "imprecise", lines: { startLine: line, endLine: line } };
 }
 
+/** Without a usable end line the counter is known by its start line only; a reversed range is unusable. */
 function parseLineRange(value: JsonRecord): LineRange | null {
-  const startLine = isRecord(value.start) ? parseLineNumber(value.start.line) : null;
-  const endLine = isRecord(value.end) ? parseLineNumber(value.end.line) : null;
-  if (startLine === null || endLine === null || startLine > endLine) {
+  const startLine = positionLine(value.start);
+  if (startLine === null) {
     return null;
   }
-  return { startLine, endLine };
+  const endLine = positionLine(value.end) ?? startLine;
+  return startLine <= endLine ? { startLine, endLine } : null;
+}
+
+function positionLine(value: unknown): number | null {
+  return isRecord(value) ? parseLineNumber(value.line) : null;
 }
 
 function parseCounterSpan(value: JsonRecord): SourceSpan | null {
@@ -317,8 +322,14 @@ function parseLineNumber(value: unknown): number | null {
   return parsed !== null && parsed >= 1 ? parsed : null;
 }
 
+/** V8-based converters report column -1 for the line break just before a line; nothing lies between it and column 0. */
+const LINE_BREAK_BEFORE_LINE = -1;
+
 function parseColumnNumber(value: unknown): number | null {
   const parsed = parseInteger(value);
+  if (parsed === LINE_BREAK_BEFORE_LINE) {
+    return 0;
+  }
   return parsed !== null && parsed >= 0 ? parsed : null;
 }
 
@@ -393,8 +404,18 @@ function createFunctionCoverageUnit(
     span: resolved.span,
     spanSource: resolved.source,
     ...(name ? { name } : {}),
-    ...(declarationStart ? { declarationStart } : {})
+    ...(declarationStart ? { declarationStart } : {}),
+    ...(describesWholeFunction(entryValue, resolved) ? { wholeFunction: true as const } : {})
   };
+}
+
+/** V8-based converters report the same precise span as `decl` and `loc`: the whole function, not only its body. */
+function describesWholeFunction(entryValue: JsonRecord, resolved: { span: SourceSpan; source: FunctionSpanSource }): boolean {
+  if (resolved.source !== "loc" || resolved.span.startColumn === MAX_COLUMN) {
+    return false;
+  }
+  const decl = parseSpan(entryValue.decl);
+  return decl !== null && spansEqual(decl, resolved.span);
 }
 
 function resolveFunctionSpanWithSource(
@@ -444,7 +465,22 @@ function functionIdentityKey(entry: FunctionCoverageUnit): string {
 function selectCanonicalFunctionEntry(entries: FunctionCoverageUnit[]): FunctionCoverageUnit {
   // A total order makes the choice independent of the order of the report entries.
   const canonical = [...entries].sort(compareFunctionSpecificity)[0]!;
-  return withCanonicalName(canonical, entries);
+  return withCanonicalName(withConsistentShape(canonical, entries), entries);
+}
+
+/** A whole-function span is trusted only when every merged variant reports that same span. */
+function withConsistentShape(canonical: FunctionCoverageUnit, group: FunctionCoverageUnit[]): FunctionCoverageUnit {
+  const consistent = group.every((entry) => entry.wholeFunction && spansEqual(entry.span, canonical.span));
+  if (!canonical.wholeFunction || consistent) {
+    return canonical;
+  }
+  return withoutWholeFunction(canonical);
+}
+
+function withoutWholeFunction(entry: FunctionCoverageUnit): FunctionCoverageUnit {
+  const copy = { ...entry };
+  delete copy.wholeFunction;
+  return copy;
 }
 
 function withCanonicalName(canonical: FunctionCoverageUnit, group: FunctionCoverageUnit[]): FunctionCoverageUnit {

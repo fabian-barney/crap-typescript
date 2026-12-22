@@ -161,7 +161,7 @@ File coverage lookup shall first prefer exact normalized absolute-path agreement
 
 Every numeric CRAP score shall be backed by reliable coverage attribution. When the analyzer cannot establish reliable attribution for a function, it shall report that function's coverage as `N/A` and emit a warning instead of guessing.
 
-Source coordinates follow one contract for TypeScript AST spans, parameter-list spans, and parsed Istanbul spans: one-based lines, zero-based columns counted in UTF-16 code units, inclusive starts, and exclusive ends. An unknown Istanbul end column extends to the end of its line.
+Source coordinates follow one contract for TypeScript AST spans, parameter-list spans, and parsed Istanbul spans: one-based lines, zero-based columns counted in UTF-16 code units, inclusive starts, and exclusive ends. An unknown Istanbul end column extends to the end of its line. Column `-1`, which V8-based converters report for the line break just before a line, is read as column `0` of that line.
 
 When Istanbul `fnMap` data is present for a file:
 
@@ -179,8 +179,12 @@ Statement and branch attribution:
 - the Istanbul owner is the innermost analyzed function, by AST nesting, whose matched `fnMap` span contains the counter start; that span is cut off at the AST body end, and a function without a reliable `fnMap` match uses its AST body
 - a counter is attributed only when both owners agree; otherwise it is contested, credited to no function, and every candidate function reports `N/A` (`counter_conflict`) with a warning, unless it already reports `fnmap_conflict`
 - a function whose `fnMap` match is ambiguous keeps the counters inside its body; they are never passed to an enclosing function
+- an `fnMap` entry whose `decl` and `loc` are the same precise span covers the whole function, as V8-based converters such as v8-to-istanbul report it; when the matched entry of a function is such a span, starts inside the function's own declaration (at or after its first token and before its body), and its merged variants agree on it and on the name, the part before the body is the function's declaration header
+- a counter that starts exactly where that whole-function span starts and lies within it belongs to the function: this is the call count that V8-based converters report as a branch over the whole function, or the line of the declaration
+- for any other counter starting in a declaration header, the whole-function span is no evidence; the counter is attributed as if that span did not claim it
 - a counter whose start column is unknown or invalid is attributed by line only when one analyzed body and its ancestors are the only bodies touching those lines, that body strictly spans them, no nested parameter list touches them, and no other counter of the same kind starts on them; such counters are never deduplicated or merged, are contested otherwise, and are dropped when no analyzed body touches their lines
-- a counter without any usable location makes every function in the file report `N/A` (`counter_conflict`), with one warning for the file
+- a counter whose start is known but whose end line is missing or invalid is attributed by its start line under the same line rule
+- a counter without any usable location makes every function in the file report `N/A` (`counter_conflict`), with one warning for the file; a reversed line range counts as unusable
 - for a function descriptor without nested parameter spans, for example one built outside `parseFileMethods`, default-value branches inside its body are contested
 - statement coverage is the fraction of attributable statements whose hit count is greater than `0`
 - branch coverage is the fraction of attributable branch outcomes whose hit count is greater than `0`

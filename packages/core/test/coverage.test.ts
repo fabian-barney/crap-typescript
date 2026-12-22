@@ -518,6 +518,44 @@ export function enumDeclOnly(): void {
     ]);
   });
 
+  it("keeps attributing counters at the start of a whole-function fnMap span to that function", async () => {
+    const projectRoot = await createTempDir("crap-coverage-");
+    tempDirs.push(projectRoot);
+    await writeProjectFiles(projectRoot, {
+      "package.json": '{"name":"fixture","private":true}',
+      "src/sample.ts": `export function drift(flag: boolean): number {
+  if (flag) {
+    return 1;
+  }
+  return 0;
+}
+`
+    });
+
+    const methods = await parseFileMethods(path.join(projectRoot, "src", "sample.ts"));
+    expect(
+      coverageForMethods(methods, {
+        statements: [
+          { span: { startLine: 3, startColumn: 4, endLine: 3, endColumn: 13 }, hits: 1 },
+          { span: { startLine: 5, startColumn: 2, endLine: 5, endColumn: 11 }, hits: 1 }
+        ],
+        branches: [
+          {
+            span: { startLine: 1, startColumn: 0, endLine: 4, endColumn: 3 },
+            hits: [1, 1]
+          }
+        ],
+        functions: [{ span: { startLine: 1, startColumn: 0, endLine: 6, endColumn: 1 }, wholeFunction: true }]
+      }).map(summarizeMethodCoverage)
+    ).toEqual([
+      {
+        coverage: { percent: 100.0, status: "measured", reason: null },
+        statement: { percent: 100.0, status: "measured", reason: null },
+        branch: { percent: 100.0, status: "measured", reason: null }
+      }
+    ]);
+  });
+
   it("reports counter_conflict when the matched fnMap span claims a branch that starts before the body", async () => {
     const projectRoot = await createTempDir("crap-coverage-");
     tempDirs.push(projectRoot);
@@ -1163,7 +1201,7 @@ export function enumDeclOnly(): void {
               end: { line: 3, column: 19 }
             },
             "2": {
-              start: { line: 4, column: -1 },
+              start: { line: 4, column: -2 },
               end: { line: 4, column: 19 }
             }
           },
@@ -1190,7 +1228,7 @@ export function enumDeclOnly(): void {
             },
             "2": {
               decl: {
-                start: { line: 1, column: -1 },
+                start: { line: 1, column: -2 },
                 end: { line: 6, column: 1 }
               }
             }

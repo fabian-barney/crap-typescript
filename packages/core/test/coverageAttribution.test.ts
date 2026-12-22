@@ -351,6 +351,126 @@ describe("coverage report parsing", () => {
     return [...report.values()];
   }
 
+  it("marks fnMap entries whose decl equals loc as whole-function spans", async () => {
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: {},
+        s: {},
+        branchMap: {},
+        b: {},
+        fnMap: {
+          "0": { name: "whole", decl: { start: { line: 1, column: 0 }, end: { line: 6, column: 1 } }, loc: { start: { line: 1, column: 0 }, end: { line: 6, column: 1 } } },
+          "1": { name: "body", decl: { start: { line: 8, column: 9 }, end: { line: 8, column: 13 } }, loc: { start: { line: 8, column: 20 }, end: { line: 10, column: 1 } } },
+          "2": { name: "unknownStart", decl: { start: { line: 12, column: null }, end: { line: 14, column: 1 } }, loc: { start: { line: 12, column: null }, end: { line: 14, column: 1 } } }
+        },
+        f: {}
+      }
+    });
+
+    expect(fileCoverage!.functions.map((entry) => [entry.name, entry.wholeFunction])).toEqual([
+      ["whole", true],
+      ["body", undefined],
+      ["unknownStart", undefined]
+    ]);
+  });
+
+  it("trusts a whole-function span only when every merged variant reports it", async () => {
+    const whole = { start: { line: 1, column: 0 }, end: { line: 6, column: 1 } };
+    const entry = (loc: unknown) => ({
+      path: "src/sample.ts",
+      statementMap: {},
+      s: {},
+      branchMap: {},
+      b: {},
+      fnMap: { "0": { name: "fn", decl: whole, loc } },
+      f: {}
+    });
+    const consistent = await parseReport({ "src/sample.ts": entry(whole), "./src/sample.ts": entry(whole) });
+    const mixed = await parseReport({
+      "src/sample.ts": entry(whole),
+      "./src/sample.ts": entry({ start: { line: 1, column: 40 }, end: { line: 6, column: 1 } })
+    });
+
+    expect(consistent[0]!.functions.map((fn) => fn.wholeFunction)).toEqual([true]);
+    expect(mixed[0]!.functions.map((fn) => fn.wholeFunction)).toEqual([undefined]);
+  });
+
+  it("reads column -1 as the start of its line", async () => {
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: { "0": { start: { line: 2, column: 2 }, end: { line: 3, column: -1 } } },
+        s: { "0": 1 },
+        branchMap: {
+          "0": {
+            type: "branch",
+            loc: { start: { line: 5, column: -1 }, end: { line: 6, column: 1 } },
+            locations: [{ start: { line: 5, column: -1 }, end: { line: 6, column: 1 } }]
+          }
+        },
+        b: { "0": [0] },
+        fnMap: {}
+      }
+    });
+
+    expect(fileCoverage!.statements).toEqual([{ span: { startLine: 2, startColumn: 2, endLine: 3, endColumn: 0 }, hits: 1 }]);
+    expect(fileCoverage!.branches).toEqual([
+      { span: { startLine: 5, startColumn: 0, endLine: 6, endColumn: 1 }, hits: [0], kind: "branch" }
+    ]);
+  });
+
+  it("locates a counter without a usable end line by its start line", async () => {
+    const report = {
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: {
+          "0": { start: { line: 2, column: 2 }, end: { line: 2, column: 11 } },
+          "1": { start: { line: 6, column: 2 }, end: {} },
+          "2": { start: { line: 6, column: 2 }, end: { line: 0, column: 4 } },
+          "3": { start: { line: 6, column: 2 }, end: { line: 5, column: 4 } }
+        },
+        s: { "0": 1, "1": 1, "2": 1, "3": 1 },
+        branchMap: {},
+        b: {},
+        fnMap: {}
+      }
+    };
+    const [fileCoverage] = await parseReport(report);
+
+    expect(fileCoverage!.uncertainCounters).toEqual([
+      { type: "statement", lines: { startLine: 6, endLine: 6 }, hits: 1 },
+      { type: "statement", lines: { startLine: 6, endLine: 6 }, hits: 1 },
+      { type: "statement", lines: null, hits: 1 }
+    ]);
+  });
+
+  it("attributes a statement without an end line by its start line instead of voiding the file", async () => {
+    const methods = await parseSource(`export function first(): number {
+  return 1;
+}
+
+export function second(): number {
+  return 2;
+}
+`);
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: {
+          "0": { start: { line: 2, column: 2 }, end: { line: 2, column: 11 } },
+          "1": { start: { line: 6, column: 2 }, end: {} }
+        },
+        s: { "0": 1, "1": 0 },
+        branchMap: {},
+        b: {},
+        fnMap: {}
+      }
+    });
+
+    expect(reasons(methods, fileCoverage!)).toEqual([100, 0]);
+  });
+
   it("classifies counter precision before validating spans and keeps the branch type", async () => {
     const [fileCoverage] = await parseReport({
       "src/sample.ts": {
@@ -530,5 +650,135 @@ describe("coverage report parsing", () => {
       [0, null]
     ]);
     expect(summarize(backward[0]!)).toEqual(summarize(forward[0]!));
+  });
+});
+
+describe("whole-function spans from V8-based reports", () => {
+  const TOP_LEVEL = `export function drift(flag: boolean): number {
+  if (flag) {
+    return 1;
+  }
+  return 0;
+}
+`;
+
+  function topLevelCoverage(entry: Partial<FunctionCoverageUnit>): FileCoverage {
+    const line = (lineNumber: number, endColumn: number, hits: number) => ({
+      span: { startLine: lineNumber, startColumn: 0, endLine: lineNumber, endColumn },
+      hits
+    });
+    return {
+      functions: [{ name: "drift", span: { startLine: 1, startColumn: 0, endLine: 6, endColumn: 1 }, spanSource: "loc", ...entry }],
+      statements: [line(1, 46, 1), line(2, 13, 1), line(3, 13, 1), line(4, 3, 1), line(5, 11, 0), line(6, 1, 0)],
+      branches: [
+        { span: { startLine: 1, startColumn: 0, endLine: 6, endColumn: 1 }, hits: [1], kind: "branch" },
+        { span: { startLine: 5, startColumn: 0, endLine: 6, endColumn: 1 }, hits: [0], kind: "branch" }
+      ]
+    };
+  }
+
+  it.each([
+    ["a whole-function span", { wholeFunction: true as const }, [50]],
+    ["a span not known to cover the whole function", {}, ["counter_conflict"]],
+    ["a whole-function span whose merged variants disagree on the name", { wholeFunction: true as const, nameConflict: true as const }, ["counter_conflict"]]
+  ])("attributes the declaration line and entry branch for %s only when trusted", async (_label, entry, expected) => {
+    const methods = await parseSource(TOP_LEVEL);
+
+    expect(reasons(methods, topLevelCoverage(entry))).toEqual(expected);
+  });
+
+  it("does not trust a whole-function span for a descriptor without its function span", async () => {
+    const [parsed] = await parseSource(TOP_LEVEL);
+    const { functionSpan: _ignored, ...withoutFunctionSpan } = parsed!;
+
+    expect(reasons([withoutFunctionSpan], topLevelCoverage({ wholeFunction: true }))).toEqual(["counter_conflict"]);
+  });
+
+  const NESTED = `export function outer(values: number[]): number {
+  const double = (value: number): number => {
+    return value * 2;
+  };
+  return values.map(double).length;
+}
+`;
+
+  function nestedCoverage(doubleStartColumn: number): FileCoverage {
+    const doubleSpan = { startLine: 2, startColumn: doubleStartColumn, endLine: 4, endColumn: 3 };
+    const outerSpan = { startLine: 1, startColumn: 0, endLine: 6, endColumn: 1 };
+    const line = (lineNumber: number, endColumn: number) => ({
+      span: { startLine: lineNumber, startColumn: 0, endLine: lineNumber, endColumn },
+      hits: 1
+    });
+    return {
+      functions: [
+        { name: "outer", span: outerSpan, spanSource: "loc", wholeFunction: true },
+        { name: "double", span: doubleSpan, spanSource: "loc", wholeFunction: true }
+      ],
+      statements: [line(1, 50), line(2, 45), line(3, 21), line(4, 4), line(5, 35), line(6, 1)],
+      branches: [
+        { span: outerSpan, hits: [1], kind: "branch" },
+        { span: doubleSpan, hits: [1], kind: "branch" }
+      ]
+    };
+  }
+
+  it("attributes a nested function's entry branch to it and the surrounding lines to the parent", async () => {
+    const methods = await parseSource(NESTED);
+
+    expect(methods.map((method) => method.functionSpan?.startColumn)).toEqual([0, 17]);
+    expect(reasons(methods, nestedCoverage(17))).toEqual([100, 100]);
+  });
+
+  it("contests a whole-function span that starts before the function's first token", async () => {
+    const methods = await parseSource(NESTED);
+
+    expect(reasons(methods, nestedCoverage(8))).toEqual(["counter_conflict", "counter_conflict"]);
+  });
+
+  it("drops a counter inside a declaration header that the function's span alone claims", async () => {
+    const methods = await parseSource(`export class Store {
+  constructor(private readonly size: number) {}
+
+  grow(by: number): number {
+    return this.size + by;
+  }
+}
+`);
+    const constructorSpan = { startLine: 2, startColumn: 2, endLine: 2, endColumn: 47 };
+    const growSpan = { startLine: 4, startColumn: 2, endLine: 6, endColumn: 3 };
+    const initializerSpan = { startLine: 2, startColumn: 31, endLine: 6, endColumn: 3 };
+
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "Store", span: constructorSpan, spanSource: "loc", wholeFunction: true },
+          { name: "<instance_members_initializer>", span: initializerSpan, spanSource: "loc", wholeFunction: true },
+          { name: "grow", span: growSpan, spanSource: "loc", wholeFunction: true }
+        ],
+        statements: [
+          { span: { startLine: 5, startColumn: 0, endLine: 5, endColumn: 26 }, hits: 1 },
+          { span: { startLine: 6, startColumn: 0, endLine: 6, endColumn: 3 }, hits: 1 }
+        ],
+        branches: [
+          { span: constructorSpan, hits: [1], kind: "branch" },
+          { span: initializerSpan, hits: [1], kind: "branch" },
+          { span: growSpan, hits: [1], kind: "branch" }
+        ]
+      })
+    ).toEqual([100, 100]);
+  });
+
+  it("leaves a line that extends past a one-line function to the code around it", async () => {
+    const source = "function tiny(): number { return 1; } export const value = 2;\n";
+    const methods = await parseSource(source);
+    const tinySpan = { startLine: 1, startColumn: 0, endLine: 1, endColumn: source.indexOf("}") + 1 };
+
+    const [coverage] = coverageForMethods(methods, {
+      functions: [{ name: "tiny", span: tinySpan, spanSource: "loc", wholeFunction: true }],
+      statements: [{ span: { startLine: 1, startColumn: 0, endLine: 1, endColumn: source.length - 1 }, hits: 1 }],
+      branches: []
+    });
+
+    expect(coverage!.coverage.unknownReason).toBe("statement_unattributed");
   });
 });

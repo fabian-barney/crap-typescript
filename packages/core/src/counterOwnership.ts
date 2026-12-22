@@ -1,4 +1,4 @@
-import { spanContains, spanContainsPosition, spanTouchesLines } from "./sourceSpans.js";
+import { comparePosition, spanContains, spanContainsPosition, spanStart, spanTouchesLines } from "./sourceSpans.js";
 import type { LineRange, SourcePosition } from "./sourceSpans.js";
 import type { SourceSpan } from "./types.js";
 
@@ -9,6 +9,11 @@ export interface OwnershipMethod {
   effectiveSpan: SourceSpan;
   /** Parameter lists of function-like nodes inside the body; undefined when the structure is unknown. */
   parameterSpans: SourceSpan[] | undefined;
+  /**
+   * The matched whole-function span of a V8-based report when it starts inside the method's own declaration, before
+   * the body. Its part before the body is the declaration header.
+   */
+  wholeFunctionSpan?: SourceSpan;
 }
 
 export type CounterOwnership =
@@ -36,14 +41,24 @@ const DEFAULT_ARGUMENT_BRANCH = "default-arg";
  */
 export function preciseCounterOwnership(
   methods: OwnershipMethod[],
-  start: SourcePosition,
+  span: SourceSpan,
   branchKind: string | undefined
 ): CounterOwnership {
+  const start = spanStart(span);
+  const headerMethods = methodIndices(methods, (method) => isInDeclarationHeader(method, start));
+  const entryOwner = declarationEntryOwner(methods, headerMethods, span);
+  if (entryOwner !== null) {
+    return { kind: "owned", owner: entryOwner };
+  }
   const structural = structuralOwner(methods, start);
   if (structural.kind === "parameter") {
     return DROPPED;
   }
-  const istanbulCandidates = methodIndices(methods, (method) => spanContainsPosition(method.effectiveSpan, start));
+  // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
+  const istanbulCandidates = methodIndices(
+    methods,
+    (method, index) => !headerMethods.includes(index) && spanContainsPosition(method.effectiveSpan, start)
+  );
   return resolveAgreement(methods, structural, istanbulCandidates, branchKind);
 }
 
@@ -64,6 +79,30 @@ export function impreciseCounterOwnership(
   const owner = innermostByAst(methods, touching);
   const reliable = owner !== null && !hasSameTypeCollision && isReliableLineOwner(methods[owner]!, lines, branchKind);
   return reliable ? { kind: "owned", owner } : { kind: "contested", candidates: touching };
+}
+
+function isInDeclarationHeader(method: OwnershipMethod, start: SourcePosition): boolean {
+  const span = method.wholeFunctionSpan;
+  if (span === undefined) {
+    return false;
+  }
+  const header = { ...span, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
+  return spanContainsPosition(header, start);
+}
+
+/**
+ * A counter that starts exactly where a whole-function span starts and lies within it is that function's own: the call
+ * count that V8-based reports record as a branch over the whole function, or the line of its declaration.
+ */
+function declarationEntryOwner(methods: OwnershipMethod[], headerMethods: number[], span: SourceSpan): number | null {
+  const [owner] = headerMethods;
+  if (owner === undefined || headerMethods.length > 1) {
+    return null;
+  }
+  const wholeFunctionSpan = methods[owner]!.wholeFunctionSpan!;
+  const startsTogether =
+    comparePosition(span.startLine, span.startColumn, wholeFunctionSpan.startLine, wholeFunctionSpan.startColumn) === 0;
+  return startsTogether && spanContains(wholeFunctionSpan, span) ? owner : null;
 }
 
 function structuralOwner(methods: OwnershipMethod[], start: SourcePosition): StructuralOwner {
@@ -129,6 +168,9 @@ function innermostRegion(regions: Region[]): Region | undefined {
   return regions.find((candidate) => regions.every((other) => spanContains(other.span, candidate.span)));
 }
 
-function methodIndices(methods: OwnershipMethod[], predicate: (method: OwnershipMethod) => boolean): number[] {
-  return methods.flatMap((method, index) => (predicate(method) ? [index] : []));
+function methodIndices(
+  methods: OwnershipMethod[],
+  predicate: (method: OwnershipMethod, index: number) => boolean
+): number[] {
+  return methods.flatMap((method, index) => (predicate(method, index) ? [index] : []));
 }
