@@ -95,14 +95,15 @@ function isInDeclarationHeader(method: OwnershipMethod, start: SourcePosition): 
  * count that V8-based reports record as a branch over the whole function, or the line of its declaration.
  */
 function declarationEntryOwner(methods: OwnershipMethod[], headerMethods: number[], span: SourceSpan): number | null {
-  const [owner] = headerMethods;
-  if (owner === undefined || headerMethods.length > 1) {
-    return null;
-  }
-  const wholeFunctionSpan = methods[owner]!.wholeFunctionSpan!;
+  // Declaration headers nest, for example for a function defined in another function's default parameter.
+  const owners = headerMethods.filter((index) => isEntryCounterOf(methods[index]!.wholeFunctionSpan!, span));
+  return owners.length === 1 ? owners[0]! : null;
+}
+
+function isEntryCounterOf(wholeFunctionSpan: SourceSpan, span: SourceSpan): boolean {
   const startsTogether =
     comparePosition(span.startLine, span.startColumn, wholeFunctionSpan.startLine, wholeFunctionSpan.startColumn) === 0;
-  return startsTogether && spanContains(wholeFunctionSpan, span) ? owner : null;
+  return startsTogether && spanContains(wholeFunctionSpan, span);
 }
 
 function structuralOwner(methods: OwnershipMethod[], start: SourcePosition): StructuralOwner {

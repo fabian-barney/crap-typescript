@@ -161,13 +161,14 @@ File coverage lookup shall first prefer exact normalized absolute-path agreement
 
 Every numeric CRAP score shall be backed by reliable coverage attribution. When the analyzer cannot establish reliable attribution for a function, it shall report that function's coverage as `N/A` and emit a warning instead of guessing.
 
-Source coordinates follow one contract for TypeScript AST spans, parameter-list spans, and parsed Istanbul spans: one-based lines, zero-based columns counted in UTF-16 code units, inclusive starts, and exclusive ends. An unknown Istanbul end column extends to the end of its line. Column `-1`, which V8-based converters report for the line break just before a line, is read as column `0` of that line.
+Source coordinates follow one contract for TypeScript AST spans, parameter-list spans, and parsed Istanbul spans: one-based lines, zero-based columns counted in UTF-16 code units, inclusive starts, and exclusive ends. An unknown Istanbul end column extends to the end of its line. Columns `-1` and `-2`, which V8-based converters report for the LF or CRLF line break just before a line, are read as column `0` of that line.
 
 When Istanbul `fnMap` data is present for a file:
 
 - the analyzer shall first prefer exact body-span agreement between the TypeScript AST method body and the Istanbul function span
 - if exact agreement is absent, the analyzer shall accept a single unambiguous overlapping match when the spans share the same boundary lines but differ in columns, or when one span fully contains the other
 - when several entries share the body's boundary lines, the analyzer shall accept one of them only if it is a `loc` span that starts exactly at the body start and ends at or after the body end, no other entry starts at the body start, every other such entry lies strictly inside the body, and no coverage counter starts between the body end and the reported end
+- an entry whose span covers a whole function (see below) and starts before the function's first token describes an enclosing function, such as a class-field initializer, and is never accepted as a containing match
 - if no unambiguous match exists, coverage for that function shall be reported as `N/A` (`fnmap_conflict`) and the analyzer shall emit a warning instead of forcing attribution
 - duplicate entries for one function shall be reduced to a canonical entry independently of report order; generated variant names such as `fn_2` count as their base name, and entries whose merged names otherwise disagree shall not be matched by name
 
@@ -180,7 +181,8 @@ Statement and branch attribution:
 - a counter is attributed only when both owners agree; otherwise it is contested, credited to no function, and every candidate function reports `N/A` (`counter_conflict`) with a warning, unless it already reports `fnmap_conflict`
 - a function whose `fnMap` match is ambiguous keeps the counters inside its body; they are never passed to an enclosing function
 - an `fnMap` entry whose `decl` and `loc` are the same precise span covers the whole function, as V8-based converters such as v8-to-istanbul report it; when the matched entry of a function is such a span, starts inside the function's own declaration (at or after its first token and before its body), and its merged variants agree on it and on the name, the part before the body is the function's declaration header
-- a counter that starts exactly where that whole-function span starts and lies within it belongs to the function: this is the call count that V8-based converters report as a branch over the whole function, or the line of the declaration
+- a function without its own `fnMap` entry, such as a computed method that V8-based converters leave unnamed, takes as its whole-function span the single V8 range (type `branch`) that starts inside its declaration and ends where the function ends
+- a counter that starts exactly where that whole-function span starts and lies within it belongs to the function: this is the call count that V8-based converters report as a branch over the whole function, or the line of the declaration; when declaration headers nest, for a function defined in another function's default parameter, it belongs to the one function whose span starts there
 - for any other counter starting in a declaration header, the whole-function span is no evidence; the counter is attributed as if that span did not claim it
 - a counter whose start column is unknown or invalid is attributed by line only when one analyzed body and its ancestors are the only bodies touching those lines, that body strictly spans them, no nested parameter list touches them, and no other counter of the same kind starts on them; such counters are never deduplicated or merged, are contested otherwise, and are dropped when no analyzed body touches their lines
 - a counter whose start is known but whose end line is missing or invalid is attributed by its start line under the same line rule

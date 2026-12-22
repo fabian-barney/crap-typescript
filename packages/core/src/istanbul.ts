@@ -322,12 +322,15 @@ function parseLineNumber(value: unknown): number | null {
   return parsed !== null && parsed >= 1 ? parsed : null;
 }
 
-/** V8-based converters report column -1 for the line break just before a line; nothing lies between it and column 0. */
-const LINE_BREAK_BEFORE_LINE = -1;
+/**
+ * V8-based converters report the line break just before a line as minus its length: -1 after LF, -2 after CRLF.
+ * Nothing lies between that line break and column 0.
+ */
+const LINE_BREAK_BEFORE_LINE = new Set([-1, -2]);
 
 function parseColumnNumber(value: unknown): number | null {
   const parsed = parseInteger(value);
-  if (parsed === LINE_BREAK_BEFORE_LINE) {
+  if (parsed !== null && LINE_BREAK_BEFORE_LINE.has(parsed)) {
     return 0;
   }
   return parsed !== null && parsed >= 0 ? parsed : null;

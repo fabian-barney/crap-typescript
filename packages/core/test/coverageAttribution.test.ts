@@ -396,12 +396,15 @@ describe("coverage report parsing", () => {
     expect(mixed[0]!.functions.map((fn) => fn.wholeFunction)).toEqual([undefined]);
   });
 
-  it("reads column -1 as the start of its line", async () => {
+  it("reads columns -1 and -2, the LF or CRLF line break before a line, as the start of that line", async () => {
     const [fileCoverage] = await parseReport({
       "src/sample.ts": {
         path: "src/sample.ts",
-        statementMap: { "0": { start: { line: 2, column: 2 }, end: { line: 3, column: -1 } } },
-        s: { "0": 1 },
+        statementMap: {
+          "0": { start: { line: 2, column: 2 }, end: { line: 3, column: -1 } },
+          "1": { start: { line: 7, column: -2 }, end: { line: 7, column: 9 } }
+        },
+        s: { "0": 1, "1": 0 },
         branchMap: {
           "0": {
             type: "branch",
@@ -414,7 +417,10 @@ describe("coverage report parsing", () => {
       }
     });
 
-    expect(fileCoverage!.statements).toEqual([{ span: { startLine: 2, startColumn: 2, endLine: 3, endColumn: 0 }, hits: 1 }]);
+    expect(fileCoverage!.statements).toEqual([
+      { span: { startLine: 2, startColumn: 2, endLine: 3, endColumn: 0 }, hits: 1 },
+      { span: { startLine: 7, startColumn: 0, endLine: 7, endColumn: 9 }, hits: 0 }
+    ]);
     expect(fileCoverage!.branches).toEqual([
       { span: { startLine: 5, startColumn: 0, endLine: 6, endColumn: 1 }, hits: [0], kind: "branch" }
     ]);
@@ -766,6 +772,77 @@ describe("whole-function spans from V8-based reports", () => {
         ]
       })
     ).toEqual([100, 100]);
+  });
+
+  it("credits an entry branch to the function defined in another function's default parameter", async () => {
+    const source = `export function retry(
+  attempts: number,
+  options = { shouldRetry: (error: unknown): boolean => (error instanceof Error ? false : true) },
+): number {
+  return options.shouldRetry(null) ? attempts : 0;
+}
+`;
+    const methods = await parseSource(source);
+    const lines = source.split("\n");
+    const arrowStart = lines[2]!.indexOf("(error");
+    const arrowEnd = lines[2]!.lastIndexOf(")") + 1;
+    const retrySpan = { startLine: 1, startColumn: 0, endLine: 6, endColumn: 1 };
+    const shouldRetrySpan = { startLine: 3, startColumn: arrowStart, endLine: 3, endColumn: arrowEnd };
+    const trueBranch = lines[2]!.indexOf("true");
+
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "retry", span: retrySpan, spanSource: "loc", wholeFunction: true },
+          { name: "shouldRetry", span: shouldRetrySpan, spanSource: "loc", wholeFunction: true }
+        ],
+        statements: [
+          { span: { startLine: 1, startColumn: 0, endLine: 1, endColumn: 22 }, hits: 1 },
+          { span: { startLine: 5, startColumn: 0, endLine: 5, endColumn: 50 }, hits: 1 },
+          { span: { startLine: 6, startColumn: 0, endLine: 6, endColumn: 1 }, hits: 1 }
+        ],
+        branches: [
+          { span: retrySpan, hits: [1], kind: "branch" },
+          { span: shouldRetrySpan, hits: [1], kind: "branch" },
+          { span: { startLine: 3, startColumn: trueBranch, endLine: 3, endColumn: trueBranch + 4 }, hits: [0], kind: "branch" },
+          { span: { startLine: 5, startColumn: 47, endLine: 5, endColumn: 48 }, hits: [0], kind: "branch" }
+        ]
+      })
+    ).toEqual([50, 50]);
+  });
+
+  it("recognizes the call count of a method without an fnMap entry instead of an enclosing initializer span", async () => {
+    const source = `const KEY = "label";
+
+export class Registry {
+  private items: string[] = [];
+
+  [KEY](): string {
+    return this.items.length > 0 ? "some" : "none";
+  }
+
+  readonly tag = "registry";
+}
+`;
+    const methods = await parseSource(source);
+    const initializerSpan = { startLine: 4, startColumn: 10, endLine: 10, endColumn: 27 };
+    const methodRange = { startLine: 6, startColumn: 2, endLine: 8, endColumn: 3 };
+
+    expect(methods.map((method) => method.displayName)).toEqual(["Registry[KEY]"]);
+    expect(
+      reasons(methods, {
+        functions: [{ name: "<instance_members_initializer>", span: initializerSpan, spanSource: "loc", wholeFunction: true }],
+        statements: [
+          { span: { startLine: 7, startColumn: 0, endLine: 7, endColumn: 52 }, hits: 1 },
+          { span: { startLine: 8, startColumn: 0, endLine: 8, endColumn: 3 }, hits: 1 }
+        ],
+        branches: [
+          { span: initializerSpan, hits: [1], kind: "branch" },
+          { span: methodRange, hits: [1], kind: "branch" },
+          { span: { startLine: 7, startColumn: 35, endLine: 7, endColumn: 41 }, hits: [0], kind: "branch" }
+        ]
+      })
+    ).toEqual([50]);
   });
 
   it("leaves a line that extends past a one-line function to the code around it", async () => {

@@ -22,6 +22,9 @@ import type {
 } from "./coverageUnits.js";
 import type { MethodCoverage } from "./coverageNormalization.js";
 
+/** The branch type v8-to-istanbul gives every V8 range, including the range of a whole function. */
+const V8_RANGE_KIND = "branch";
+
 interface CounterAttribution {
   statements: StatementCoverageUnit[][];
   branches: BranchCoverageUnit[][];
@@ -38,7 +41,9 @@ export function coverageForMethods(
   }
 
   const matches = matchMethods(methods, fileCoverage);
-  const ownershipMethods = methods.map((method, index) => toOwnershipMethod(method, matches[index]));
+  const ownershipMethods = methods.map((method, index) =>
+    toOwnershipMethod(method, matches[index], fileCoverage.branches)
+  );
   const attribution = attributeCounters(ownershipMethods, fileCoverage);
   return methods.map((method, index) => methodCoverage(method, matches[index], attribution, index));
 }
@@ -60,14 +65,53 @@ function matchMethods(methods: MethodDescriptor[], fileCoverage: FileCoverage): 
   return methods.map((method) => matchFunctionCoverage(method, context));
 }
 
-function toOwnershipMethod(method: MethodDescriptor, match: FnMapMatch): OwnershipMethod {
-  const wholeFunctionSpan = match ? declarationAnchoredSpan(method, match) : null;
+function toOwnershipMethod(method: MethodDescriptor, match: FnMapMatch, branches: BranchCoverageUnit[]): OwnershipMethod {
+  const wholeFunctionSpan = wholeFunctionSpanOf(method, match, branches);
   return {
     bodySpan: method.bodySpan,
     effectiveSpan: match ? clampToBodyEnd(match.span, method.bodySpan) : method.bodySpan,
     parameterSpans: method.nestedParameterSpans,
     ...(wholeFunctionSpan ? { wholeFunctionSpan } : {})
   };
+}
+
+function wholeFunctionSpanOf(
+  method: MethodDescriptor,
+  match: FnMapMatch,
+  branches: BranchCoverageUnit[]
+): SourceSpan | null {
+  if (match === undefined) {
+    return unnamedFunctionRange(method, branches);
+  }
+  return match === null ? null : declarationAnchoredSpan(method, match);
+}
+
+/**
+ * V8-based converters list no fnMap entry for a function without a name, such as a computed method, but still report
+ * its call count as a branch over the whole function: one that starts inside its declaration and ends where it ends.
+ */
+function unnamedFunctionRange(method: MethodDescriptor, branches: BranchCoverageUnit[]): SourceSpan | null {
+  const functionSpan = method.functionSpan;
+  if (!functionSpan) {
+    return null;
+  }
+  const declaration = declarationHeader(method, functionSpan);
+  const ranges = branches.filter(
+    (branch) =>
+      branch.kind === V8_RANGE_KIND &&
+      spanContainsPosition(declaration, spanStart(branch.span)) &&
+      endsTogether(branch.span, functionSpan)
+  );
+  return ranges.length === 1 ? ranges[0]!.span : null;
+}
+
+function endsTogether(left: SourceSpan, right: SourceSpan): boolean {
+  return comparePosition(left.endLine, left.endColumn, right.endLine, right.endColumn) === 0;
+}
+
+/** The function's own declaration before its body: modifiers, name, parameters and return type. */
+function declarationHeader(method: MethodDescriptor, functionSpan: SourceSpan): SourceSpan {
+  return { ...functionSpan, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
 }
 
 /**
@@ -80,8 +124,7 @@ function declarationAnchoredSpan(method: MethodDescriptor, match: FunctionCovera
   if (!functionSpan || !isTrustedWholeFunctionEntry(match)) {
     return null;
   }
-  const declaration = { ...functionSpan, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
-  return spanContainsPosition(declaration, spanStart(match.span)) ? match.span : null;
+  return spanContainsPosition(declarationHeader(method, functionSpan), spanStart(match.span)) ? match.span : null;
 }
 
 function isTrustedWholeFunctionEntry(entry: FunctionCoverageUnit): boolean {

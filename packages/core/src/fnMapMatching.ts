@@ -28,7 +28,7 @@ type Matcher = () => FnMapMatch;
 export function matchFunctionCoverage(method: MethodDescriptor, context: FnMapMatchingContext): FnMapMatch {
   return firstDefinedMatch([
     () => matchByCandidateSpans(method.bodySpan, context),
-    () => matchByContainingSpan(method.bodySpan, context.functions),
+    () => matchByContainingSpan(method, context.functions),
     () => matchByDeclaration(method, context.functions)
   ]);
 }
@@ -127,8 +127,23 @@ function startsAt(span: SourceSpan, bodySpan: SourceSpan): boolean {
   return span.startLine === bodySpan.startLine && span.startColumn === bodySpan.startColumn;
 }
 
-function matchByContainingSpan(bodySpan: SourceSpan, functions: FunctionCoverageUnit[]): FnMapMatch {
-  return uniqueMatchOutcome(functions.filter((entry) => spanContains(entry.span, normalizeMethodSpanForFnMap(bodySpan))));
+function matchByContainingSpan(method: MethodDescriptor, functions: FunctionCoverageUnit[]): FnMapMatch {
+  const methodSpan = normalizeMethodSpanForFnMap(method.bodySpan);
+  return uniqueMatchOutcome(
+    functions.filter((entry) => !coversEnclosingFunction(entry, method) && spanContains(entry.span, methodSpan))
+  );
+}
+
+/**
+ * A whole-function span that starts before a method's first token describes an enclosing function, such as the
+ * synthetic class-field initializer of a V8-based report, never the method itself.
+ */
+function coversEnclosingFunction(entry: FunctionCoverageUnit, method: MethodDescriptor): boolean {
+  const functionSpan = method.functionSpan;
+  if (entry.wholeFunction !== true || functionSpan === undefined) {
+    return false;
+  }
+  return comparePosition(entry.span.startLine, entry.span.startColumn, functionSpan.startLine, functionSpan.startColumn) < 0;
 }
 
 function matchByDeclaration(method: MethodDescriptor, functions: FunctionCoverageUnit[]): FnMapMatch {

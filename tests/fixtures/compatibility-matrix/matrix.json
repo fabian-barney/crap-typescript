@@ -701,6 +701,94 @@
           "unknownReason": null
         }
       ]
+    },
+    {
+      "name": "Jest v8 coverage of computed methods, class initializers and default-parameter functions",
+      "fixture": "compatibility-matrix/jest-v8-class-shapes",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 for the LF-saved source. The gap range after add's early return starts at column -1 (the LF line break before line 14).",
+        "Registry.add: complexity 2; lines 11-13 of 11-16 covered (3/6), branches: entry 1/1 and the gap after the early return 0/1 -> 50%; CRAP 2.5.",
+        "Registry[KEY] and Registry[Symbol.iterator] have computed names, so v8-to-istanbul lists no fnMap entry for them; their call count is the V8 branch that starts at '[' or '*' inside the declaration and ends with the method. The class-field and static initializer spans that enclose them are never matched to them.",
+        "Registry[KEY]: complexity 2; lines 19-20 covered, branches 1/2 (the join branch did not run) -> 50%; CRAP 2.5. Registry[Symbol.iterator]: 100% -> CRAP 1.",
+        "retry: complexity 3; the declaration line and lines 34-39 are covered; lines 31-33 lie in its declaration header and are dropped; branches 3/3 -> 100%; CRAP 3.",
+        "shouldRetry is defined in retry's default parameter, so its entry branch starts inside two declaration headers; it starts exactly where shouldRetry's whole-function span starts, so it is shouldRetry's. Branches 1/2 (the 'true' alternative did not run) -> 50%; CRAP 2.5.",
+        "Before #254: Registry[KEY] and Registry[Symbol.iterator] fnmap_conflict (two enclosing initializer spans matched), the rest identical."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "Registry.add",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[KEY]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[Symbol.iterator]",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "retry",
+          "coverage": 100,
+          "crapScore": 3,
+          "unknownReason": null
+        },
+        {
+          "name": "shouldRetry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage of the same source saved with CRLF line endings",
+      "fixture": "compatibility-matrix/jest-v8-class-shapes-crlf",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 for the CRLF-saved source. It differs from the LF report only in the gap range after add's early return, which starts at column -2 (the CRLF line break before line 14).",
+        "Same expectations as the LF case; reading -2 as column 0 keeps Registry.add measured instead of counter_conflict.",
+        "Before #254: Registry[KEY] and Registry[Symbol.iterator] fnmap_conflict, the rest identical."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "Registry.add",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[KEY]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[Symbol.iterator]",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "retry",
+          "coverage": 100,
+          "crapScore": 3,
+          "unknownReason": null
+        },
+        {
+          "name": "shouldRetry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
     }
   ]
 }

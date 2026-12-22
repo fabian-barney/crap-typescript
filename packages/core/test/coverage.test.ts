@@ -1201,7 +1201,7 @@ export function enumDeclOnly(): void {
               end: { line: 3, column: 19 }
             },
             "2": {
-              start: { line: 4, column: -2 },
+              start: { line: 4, column: -3 },
               end: { line: 4, column: 19 }
             }
           },
@@ -1228,7 +1228,7 @@ export function enumDeclOnly(): void {
             },
             "2": {
               decl: {
-                start: { line: 1, column: -2 },
+                start: { line: 1, column: -3 },
                 end: { line: 6, column: 1 }
               }
             }

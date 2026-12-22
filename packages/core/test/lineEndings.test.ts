@@ -28,7 +28,9 @@ describe("line endings", () => {
     "compatibility-matrix/issue-250-trailing-space",
     "compatibility-matrix/issue-250-null-end",
     "compatibility-matrix/positions-unicode",
-    "compatibility-matrix/tsx-nested-callbacks"
+    "compatibility-matrix/tsx-nested-callbacks",
+    "compatibility-matrix/jest-v8-class-shapes",
+    "compatibility-matrix/jest-v8-class-shapes-crlf"
   ];
 
   for (const fixture of fixtures) {
