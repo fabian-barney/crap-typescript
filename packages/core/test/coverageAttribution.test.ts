@@ -6,6 +6,7 @@ import { analyzeProject } from "../src/analyzeProject";
 import type { FileCoverage, FunctionCoverageUnit } from "../src/coverageUnits";
 import { coverageForMethods, parseCoverageReport } from "../src/istanbul";
 import { parseFileMethods } from "../src/parser";
+import { MAX_COLUMN } from "../src/sourceSpans";
 import type { MethodDescriptor, SourceSpan } from "../src/types";
 import { createTempDir, disposeTempDir, writeProjectFiles } from "./testUtils";
 
@@ -726,6 +727,58 @@ describe("whole-function spans from V8-based reports", () => {
     const { functionSpan: _ignored, ...withoutFunctionSpan } = parsed!;
 
     expect(reasons([withoutFunctionSpan], topLevelCoverage({ wholeFunction: true }))).toEqual(["counter_conflict"]);
+  });
+
+  describe("a V8 report recognized by a closing-line counter", () => {
+    it("scores an uncalled computed member in a module where only top-level code ran", async () => {
+      const source = `const KEY = "sign";
+
+export class Sign {
+  [KEY](value: number): number {
+    return value > 0 ? 1 : value < 0 ? -1 : 0;
+  } // [KEY]
+}
+`;
+      // Jest + ts-jest: no fnMap entry for the computed member and no range in the file. Its closing line continues
+      // past its body and keeps the default count 1.
+      const report: FileCoverage = {
+        functions: [],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 0, 1, 1]),
+        branches: []
+      };
+      expect(reasons(await parseSource(source), report)).toEqual([0]);
+    });
+
+    const unindented = `export function pick(value: number): number {
+  const doubled = value * 2;
+LAST
+`;
+    const istanbulReport = (lastStatement: SourceSpan): FileCoverage => ({
+      functions: [
+        {
+          name: "pick",
+          span: { startLine: 1, startColumn: 0, endLine: 3, endColumn: lastStatement.startColumn + 17 },
+          spanSource: "loc"
+        }
+      ],
+      statements: [
+        { span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 28 }, hits: 0 },
+        { span: lastStatement, hits: 1 }
+      ],
+      branches: []
+    });
+
+    it("never takes an Istanbul statement with an unknown end column for one", async () => {
+      const methods = await parseSource(unindented.replace("LAST", "return doubled; }"));
+      const unknownEnd = { startLine: 3, startColumn: 0, endLine: 3, endColumn: MAX_COLUMN };
+      expect(reasons(methods, istanbulReport(unknownEnd))).toEqual([50]);
+    });
+
+    it("never takes a counter that does not start at column 0 for one", async () => {
+      const methods = await parseSource(unindented.replace("LAST", "  return doubled; }"));
+      const drifted = { startLine: 3, startColumn: 2, endLine: 3, endColumn: 20 };
+      expect(reasons(methods, istanbulReport(drifted))).toEqual([50]);
+    });
   });
 
   describe("a V8 report scored for a descriptor without its function span", () => {

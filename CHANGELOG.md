@@ -37,7 +37,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   loaded, report 0% instead of `N/A`. The zero call count never applies to an empty function. A whole-function
   entry that starts in a function's body, such as the synthesized constructor of a returned class expression, or
   that starts before the function and ends after it, as an enclosing function's entry does, is never matched to
-  that function. A V8 report of a module where no function ran is still recognized as one (#254).
+  that function. A V8 report of a module where no function ran is still recognized as one when it has a named
+  function or a closing line such as `});` (#254).
 
 ### Added
 

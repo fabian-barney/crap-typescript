@@ -5,6 +5,7 @@ import type { CounterOwnership, OwnershipMethod } from "./counterOwnership.js";
 import { matchFunctionCoverage } from "./fnMapMatching.js";
 import type { FnMapMatch } from "./fnMapMatching.js";
 import {
+  MAX_COLUMN,
   comparePosition,
   lineRangeContainsLine,
   lineRangesOverlap,
@@ -103,8 +104,9 @@ function functionSpansMissing(methods: MethodDescriptor[], matches: FnMapMatch[]
 }
 
 /**
- * Only V8-based converters write `branch` ranges, and whole-function spans that reach a function's last line: the
- * latter mark a V8 report even in a module where no function ran, which therefore has no range.
+ * Only V8-based converters write `branch` ranges, whole-function spans that reach a function's last line, and line
+ * counters that run past a function's closing line. The latter two mark a V8 report even in a module where no function
+ * ran, which therefore has no range.
  */
 function isV8Report(
   fileCoverage: FileCoverage,
@@ -113,7 +115,26 @@ function isV8Report(
 ): boolean {
   return (
     fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND) ||
-    methods.some((method, index) => ownV8Range(method.functionSpan, wholeFunctionSpans[index]!) !== null)
+    methods.some((method, index) => ownV8Range(method.functionSpan, wholeFunctionSpans[index]!) !== null) ||
+    methods.some((method) => hasV8ClosingLineCounter(method.bodySpan, fileCoverage.statements))
+  );
+}
+
+/**
+ * v8-to-istanbul counts every line from column 0 to its known end, so a closing line that continues past a multi-line
+ * body, as in `});`, has a counter that starts in the body and ends after it. A statement from the syntax tree ends
+ * where its body does, unless its end column is unknown.
+ */
+function hasV8ClosingLineCounter(bodySpan: SourceSpan, statements: StatementCoverageUnit[]): boolean {
+  return (
+    bodySpan.startLine < bodySpan.endLine &&
+    statements.some(
+      ({ span }) =>
+        span.startLine === bodySpan.endLine &&
+        span.startColumn === 0 &&
+        span.endColumn !== MAX_COLUMN &&
+        comparePosition(span.endLine, span.endColumn, bodySpan.endLine, bodySpan.endColumn) > 0
+    )
   );
 }
 
