@@ -1,0 +1,534 @@
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { analyzeProject } from "../src/analyzeProject";
+import type { FileCoverage, FunctionCoverageUnit } from "../src/coverageUnits";
+import { coverageForMethods, parseCoverageReport } from "../src/istanbul";
+import { parseFileMethods } from "../src/parser";
+import type { MethodDescriptor, SourceSpan } from "../src/types";
+import { createTempDir, disposeTempDir, writeProjectFiles } from "./testUtils";
+
+const MAX = Number.MAX_SAFE_INTEGER;
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(disposeTempDir));
+});
+
+// One line, like #250 layout A: the property arrow's body holds an anonymous callback.
+const LAYOUT = "export const wire = { onSave: (id: number) => run(() => use(id)) };";
+const BODY_START = LAYOUT.indexOf("run(");
+const BODY_END = LAYOUT.indexOf(") }") + 1;
+const INNER_START = LAYOUT.indexOf("use(id)");
+const INNER_END = INNER_START + "use(id)".length;
+
+function oneLine(startColumn: number, endColumn: number): SourceSpan {
+  return { startLine: 1, startColumn, endLine: 1, endColumn };
+}
+
+function layoutCoverage(
+  options: {
+    anchored?: Partial<FunctionCoverageUnit>;
+    extraFunctions?: FunctionCoverageUnit[];
+    extraStatements?: FileCoverage["statements"];
+    uncertainCounters?: FileCoverage["uncertainCounters"];
+  } = {}
+): FileCoverage {
+  return {
+    functions: [
+      { span: oneLine(BODY_START, BODY_END + 1), spanSource: "loc", ...options.anchored },
+      { span: oneLine(INNER_START, INNER_END), spanSource: "loc" },
+      ...(options.extraFunctions ?? [])
+    ],
+    statements: [
+      { span: oneLine(BODY_START, BODY_END + 1), hits: 1 },
+      { span: oneLine(INNER_START, INNER_END), hits: 0 },
+      ...(options.extraStatements ?? [])
+    ],
+    branches: [],
+    ...(options.uncertainCounters ? { uncertainCounters: options.uncertainCounters } : {})
+  };
+}
+
+async function parseSource(source: string, fileName = "sample.ts"): Promise<MethodDescriptor[]> {
+  const projectRoot = await createTempDir("crap-attribution-");
+  tempDirs.push(projectRoot);
+  await writeProjectFiles(projectRoot, { [`src/${fileName}`]: source });
+  return parseFileMethods(path.join(projectRoot, "src", fileName));
+}
+
+function reasons(methods: MethodDescriptor[], fileCoverage: FileCoverage): Array<number | string | null> {
+  return coverageForMethods(methods, fileCoverage).map((coverage) => coverage.coverage.unknownReason ?? coverage.coverage.percent);
+}
+
+describe("start-anchored fnMap matching", () => {
+  it("matches the entry that starts at the body start when its end drifts past the body", async () => {
+    const methods = await parseSource(`${LAYOUT}\n`);
+
+    expect(methods.map((method) => method.displayName)).toEqual(["wire.onSave"]);
+    expect(reasons(methods, layoutCoverage())).toEqual([50]);
+  });
+
+  it.each([
+    ["the anchored entry comes from a declaration", { anchored: { spanSource: "decl" as const } }],
+    ["the anchored entry comes from a line number", { anchored: { spanSource: "line" as const } }],
+    ["no entry starts at the body start", { anchored: { span: oneLine(BODY_START + 1, BODY_END + 1) } }],
+    [
+      "two entries start at the body start",
+      { extraFunctions: [{ span: oneLine(BODY_START, BODY_END + 2), spanSource: "loc" as const }] }
+    ],
+    [
+      "another candidate is not nested inside the body",
+      { extraFunctions: [{ span: oneLine(0, MAX), spanSource: "loc" as const }] }
+    ],
+    ["a counter starts in the extended end", { extraStatements: [{ span: oneLine(BODY_END, BODY_END + 1), hits: 1 }] }],
+    [
+      "a counter without columns sits on the extended line",
+      { uncertainCounters: [{ type: "statement" as const, lines: { startLine: 1, endLine: 1 }, hits: 1 }] }
+    ]
+  ])("keeps the fnMap conflict when %s", async (_label, options) => {
+    const methods = await parseSource(`${LAYOUT}\n`);
+
+    expect(reasons(methods, layoutCoverage(options))).toEqual(["fnmap_conflict"]);
+  });
+
+  it("does not use a declaration whose merged variants disagree on the name", async () => {
+    const methods = await parseSource(`export function alpha(flag: boolean): number {
+  return flag ? 1 : 0;
+}
+`);
+    const fileCoverage = (nameConflict: boolean): FileCoverage => ({
+      functions: [
+        {
+          span: { startLine: 1, startColumn: 16, endLine: 1, endColumn: 21 },
+          spanSource: "decl",
+          name: "alpha",
+          declarationStart: { line: 1, column: 16 },
+          ...(nameConflict ? { nameConflict: true as const } : {})
+        }
+      ],
+      statements: [{ span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 22 }, hits: 1 }],
+      branches: []
+    });
+
+    expect(reasons(methods, fileCoverage(false))).toEqual(["counter_conflict"]);
+    expect(reasons(methods, fileCoverage(true))).toEqual([100]);
+  });
+});
+
+describe("counter ownership", () => {
+  it("keeps the body of an analyzed function inside a parameter default and drops the default itself", async () => {
+    const source = `export function outer(values: number[]): number {
+  const total = (items = { pick: (value: number) => value * 2 }) => items.pick(values.length);
+  return total();
+}
+`;
+    const methods = await parseSource(source);
+    const line = source.split("\n")[1]!;
+    const at = (text: string): number => line.indexOf(text);
+
+    expect(methods.map((method) => method.displayName)).toEqual(["outer", "total", "pick"]);
+    expect(
+      coverageForMethods(methods, {
+        functions: [],
+        statements: [
+          { span: { startLine: 2, startColumn: at("(items"), endLine: 2, endColumn: line.length - 1 }, hits: 1 },
+          { span: { startLine: 2, startColumn: at("value * 2"), endLine: 2, endColumn: at(" })") }, hits: 0 },
+          { span: { startLine: 2, startColumn: at("items.pick"), endLine: 2, endColumn: line.length - 1 }, hits: 1 },
+          { span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 17 }, hits: 1 }
+        ],
+        branches: [
+          {
+            span: { startLine: 2, startColumn: at("items ="), endLine: 2, endColumn: at(") =>") },
+            hits: [1],
+            kind: "default-arg"
+          }
+        ]
+      }).map((coverage) => [coverage.statementCoverage.percent, coverage.branchCoverage.status])
+    ).toEqual([
+      [100, "structural_na"],
+      [100, "structural_na"],
+      [0, "structural_na"]
+    ]);
+  });
+
+  it("contests a counter the AST places outside every body but a drifted fnMap span claims", async () => {
+    const source = `export function scaled(value: number, factor = 2): number {
+  return value * factor;
+}
+`;
+    const methods = await parseSource(source);
+
+    expect(
+      reasons(methods, {
+        functions: [{ span: { startLine: 1, startColumn: 0, endLine: 3, endColumn: 1 }, spanSource: "loc" }],
+        statements: [{ span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 24 }, hits: 1 }],
+        branches: [
+          {
+            span: { startLine: 1, startColumn: source.indexOf("factor"), endLine: 1, endColumn: source.indexOf("):") },
+            hits: [0],
+            kind: "default-arg"
+          }
+        ]
+      })
+    ).toEqual(["counter_conflict"]);
+  });
+
+  it("contests counters when analyzed bodies overlap without nesting", () => {
+    const descriptor = (name: string, bodySpan: SourceSpan): MethodDescriptor => ({
+      functionName: name,
+      containerName: null,
+      displayName: name,
+      startLine: bodySpan.startLine,
+      endLine: bodySpan.endLine,
+      complexity: 1,
+      bodySpan,
+      nestedParameterSpans: [],
+      expectsStatementCoverage: true,
+      expectsBranchCoverage: false
+    });
+    const methods = [
+      descriptor("first", { startLine: 1, startColumn: 0, endLine: 3, endColumn: 1 }),
+      descriptor("second", { startLine: 2, startColumn: 0, endLine: 4, endColumn: 1 })
+    ];
+
+    expect(
+      reasons(methods, {
+        functions: [],
+        statements: [{ span: { startLine: 2, startColumn: 4, endLine: 2, endColumn: 10 }, hits: 1 }],
+        branches: []
+      })
+    ).toEqual(["counter_conflict", "counter_conflict"]);
+  });
+
+  it("contests default values inside the body when the descriptor carries no parameter spans", async () => {
+    const source = `export function collect(values: number[]): number[] {
+  return values.map((value, offset = 1) => value + offset);
+}
+`;
+    const [parsed] = await parseSource(source);
+    const { nestedParameterSpans, ...withoutParameterSpans } = parsed!;
+    const defaultArgument: FileCoverage["branches"][number] = {
+      span: { startLine: 2, startColumn: source.split("\n")[1]!.indexOf("offset = 1"), endLine: 2, endColumn: 40 },
+      hits: [0],
+      kind: "default-arg"
+    };
+    const fileCoverage: FileCoverage = {
+      functions: [],
+      statements: [{ span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 60 }, hits: 1 }],
+      branches: [defaultArgument]
+    };
+
+    expect(nestedParameterSpans).toHaveLength(1);
+    expect(reasons([parsed!], fileCoverage)).toEqual([100]);
+    expect(reasons([withoutParameterSpans], fileCoverage)).toEqual(["counter_conflict"]);
+  });
+});
+
+describe("counters without precise columns", () => {
+  const source = `export function count(values: number[]): number {
+  const size = values.length;
+  return size;
+}
+
+count([]);
+`;
+
+  it("attributes a counter by line when one body strictly spans the line and nothing else starts there", async () => {
+    const methods = await parseSource(source);
+
+    expect(
+      reasons(methods, {
+        functions: [],
+        statements: [{ span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 14 }, hits: 0 }],
+        branches: [],
+        uncertainCounters: [{ type: "statement", lines: { startLine: 2, endLine: 2 }, hits: 1 }]
+      })
+    ).toEqual([50]);
+  });
+
+  it("contests a counter known only by line when a nested parameter list shares the line", async () => {
+    const methods = await parseSource(`export function count(values: number[]): number {
+  const size = values.map((value, index = 0) => value + index).length;
+  return size;
+}
+`);
+
+    expect(
+      reasons(methods, {
+        functions: [],
+        statements: [{ span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 14 }, hits: 1 }],
+        branches: [],
+        uncertainCounters: [{ type: "statement", lines: { startLine: 2, endLine: 2 }, hits: 1 }]
+      })
+    ).toEqual(["counter_conflict"]);
+  });
+
+  it("attributes a statement known only by line when the descriptor carries no parameter spans", async () => {
+    const [parsed] = await parseSource(source);
+    const { nestedParameterSpans: _ignored, ...withoutParameterSpans } = parsed!;
+
+    expect(
+      reasons([withoutParameterSpans], {
+        functions: [],
+        statements: [{ span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 14 }, hits: 0 }],
+        branches: [],
+        uncertainCounters: [{ type: "statement", lines: { startLine: 2, endLine: 2 }, hits: 1 }]
+      })
+    ).toEqual([50]);
+  });
+
+  it("drops a counter on a line that no analyzed body touches", async () => {
+    const methods = await parseSource(source);
+
+    expect(
+      reasons(methods, {
+        functions: [],
+        statements: [{ span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 14 }, hits: 1 }],
+        branches: [],
+        uncertainCounters: [{ type: "statement", lines: { startLine: 6, endLine: 6 }, hits: 0 }]
+      })
+    ).toEqual([100]);
+  });
+
+  it("contests a default value known only by line when the descriptor carries no parameter spans", async () => {
+    const [parsed] = await parseSource(source);
+    const { nestedParameterSpans: _ignored, ...withoutParameterSpans } = parsed!;
+
+    expect(
+      reasons([withoutParameterSpans], {
+        functions: [],
+        statements: [{ span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: 14 }, hits: 1 }],
+        branches: [],
+        uncertainCounters: [{ type: "branch", lines: { startLine: 2, endLine: 2 }, hits: [0], kind: "default-arg" }]
+      })
+    ).toEqual(["counter_conflict"]);
+  });
+
+  it("makes every function in the file N/A with one warning when a counter has no usable location", async () => {
+    const projectRoot = await createTempDir("crap-attribution-");
+    tempDirs.push(projectRoot);
+    await writeProjectFiles(projectRoot, {
+      "package.json": '{"name":"fixture","private":true}',
+      "src/sample.ts": `${source}export function other(): number {\n  return 1;\n}\n`,
+      "coverage/coverage-final.json": JSON.stringify({
+        "src/sample.ts": {
+          path: "src/sample.ts",
+          statementMap: {
+            "0": { start: { line: 2, column: 2 }, end: { line: 2, column: 29 } },
+            "1": { start: { line: 3, column: 2 }, end: { line: 3, column: 14 } },
+            "2": { start: { line: 8, column: 2 }, end: { line: 8, column: 11 } },
+            "3": { start: { line: 0, column: 0 }, end: { line: 0, column: 4 } }
+          },
+          s: { "0": 1, "1": 1, "2": 1, "3": 1 },
+          fnMap: {},
+          f: {},
+          branchMap: {},
+          b: {}
+        }
+      })
+    });
+
+    const result = await analyzeProject({ projectRoot, coverageMode: "existing-only" });
+
+    expect(result.warnings).toEqual([
+      "Warning: Coverage report for src/sample.ts contains counters without a usable source location. Coverage for every function in this file will be N/A."
+    ]);
+    expect(result.metrics.map((metric) => [metric.displayName, metric.coverage.unknownReason])).toEqual([
+      ["count", "counter_conflict"],
+      ["other", "counter_conflict"]
+    ]);
+  });
+});
+
+describe("coverage report parsing", () => {
+  async function parseReport(entries: Record<string, unknown>): Promise<FileCoverage[]> {
+    const projectRoot = await createTempDir("crap-attribution-");
+    tempDirs.push(projectRoot);
+    await writeProjectFiles(projectRoot, { "coverage/coverage-final.json": JSON.stringify(entries) });
+    const report = await parseCoverageReport(path.join(projectRoot, "coverage", "coverage-final.json"), projectRoot);
+    return [...report.values()];
+  }
+
+  it("classifies counter precision before validating spans and keeps the branch type", async () => {
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: {
+          "0": { start: { line: 2, column: null }, end: { line: 2, column: 9 } },
+          "1": { start: { line: 3, column: 2 }, end: { line: 3, column: null } }
+        },
+        s: { "0": 1, "1": 0 },
+        branchMap: {
+          "0": {
+            type: "if",
+            loc: { start: { line: 4, column: null }, end: { line: 6, column: 3 } },
+            locations: [{ start: { line: 4, column: 2 }, end: { line: 6, column: 3 } }, {}]
+          },
+          "1": { type: "cond-expr", line: 7, loc: {}, locations: [{}, {}] },
+          "2": { type: "default-arg", loc: { start: { line: 8, column: null }, end: { line: 8, column: 5 } }, locations: [] }
+        },
+        b: { "0": [1, 0], "1": [0, 1], "2": [1] },
+        fnMap: {}
+      }
+    });
+
+    expect(fileCoverage!.statements).toEqual([
+      { span: { startLine: 3, startColumn: 2, endLine: 3, endColumn: MAX }, hits: 0 }
+    ]);
+    expect(fileCoverage!.branches).toEqual([
+      { span: { startLine: 4, startColumn: 2, endLine: 6, endColumn: 3 }, hits: [1, 0], kind: "if" }
+    ]);
+    expect(fileCoverage!.uncertainCounters).toEqual([
+      { type: "statement", lines: { startLine: 2, endLine: 2 }, hits: 1 },
+      { type: "branch", lines: { startLine: 7, endLine: 7 }, hits: [0, 1], kind: "cond-expr" },
+      { type: "branch", lines: { startLine: 8, endLine: 8 }, hits: [1], kind: "default-arg" }
+    ]);
+  });
+
+  it("falls back from malformed fnMap locations to the declaration and then to the line", async () => {
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": {
+        path: "src/sample.ts",
+        statementMap: {},
+        s: {},
+        branchMap: {},
+        b: {},
+        fnMap: {
+          "0": {
+            name: "missingEnd",
+            loc: { start: { line: 2, column: 0 } },
+            decl: { start: { line: 1, column: 0 }, end: { line: 1, column: 10 } }
+          },
+          "1": {
+            name: "invalidLine",
+            loc: { start: { line: 0, column: 0 }, end: { line: 6, column: 1 } },
+            line: 5
+          }
+        }
+      }
+    });
+
+    expect(fileCoverage!.functions).toEqual([
+      {
+        name: "missingEnd",
+        declarationStart: { line: 1, column: 0 },
+        span: { startLine: 1, startColumn: 0, endLine: 1, endColumn: 10 },
+        spanSource: "decl"
+      },
+      { name: "invalidLine", span: { startLine: 5, startColumn: 0, endLine: 5, endColumn: MAX }, spanSource: "line" }
+    ]);
+  });
+
+  it("keeps uncertain counters of report entries for the same file apart", async () => {
+    const entry = (hits: number[]) => ({
+      path: "src/sample.ts",
+      statementMap: {},
+      s: {},
+      fnMap: {},
+      branchMap: { "0": { type: "if", line: 2, loc: {}, locations: [{}, {}] } },
+      b: { "0": hits }
+    });
+
+    const [fileCoverage] = await parseReport({ first: entry([1, 0]), second: entry([0, 1]) });
+
+    expect(fileCoverage!.uncertainCounters).toEqual([
+      { type: "branch", lines: { startLine: 2, endLine: 2 }, hits: [1, 0], kind: "if" },
+      { type: "branch", lines: { startLine: 2, endLine: 2 }, hits: [0, 1], kind: "if" }
+    ]);
+  });
+
+  it("selects the same canonical fnMap entry whatever the order of the report", async () => {
+    const build = {
+      name: "build",
+      decl: { start: { line: 1, column: 16 }, end: { line: 1, column: 21 } },
+      loc: { start: { line: 1, column: 40 }, end: { line: 3, column: 1 } }
+    };
+    const variant = { ...build, name: "build_2" };
+    const shorter = { ...build, name: "build_3", loc: { start: { line: 1, column: 40 }, end: { line: 2, column: 9 } } };
+    const parseFunctions = async (fnMap: unknown[]) =>
+      (await parseReport({ "src/sample.ts": { path: "src/sample.ts", statementMap: {}, s: {}, branchMap: {}, b: {}, fnMap: { ...fnMap } } }))[0]!
+        .functions;
+
+    const expected = [
+      {
+        name: "build",
+        declarationStart: { line: 1, column: 16 },
+        span: { startLine: 1, startColumn: 40, endLine: 2, endColumn: 9 },
+        spanSource: "loc"
+      }
+    ];
+    expect(await parseFunctions([build, variant, shorter])).toEqual(expected);
+    expect(await parseFunctions([shorter, variant, build])).toEqual(expected);
+    expect(await parseFunctions([variant, build])).toEqual(await parseFunctions([build, variant]));
+    expect((await parseFunctions([variant, build]))[0]!.name).toBe("build");
+  });
+
+  it("marks merged fnMap variants with unrelated names as a name conflict", async () => {
+    const entry = (name: string) => ({
+      name,
+      decl: { start: { line: 1, column: 16 }, end: { line: 1, column: 21 } },
+      loc: { start: { line: 1, column: 40 }, end: { line: 3, column: 1 } }
+    });
+
+    const [fileCoverage] = await parseReport({
+      "src/sample.ts": { path: "src/sample.ts", statementMap: {}, s: {}, branchMap: {}, b: {}, fnMap: { "0": entry("alpha"), "1": entry("beta") } }
+    });
+
+    expect(fileCoverage!.functions).toEqual([{ ...{ name: "alpha" }, declarationStart: { line: 1, column: 16 }, span: { startLine: 1, startColumn: 40, endLine: 3, endColumn: 1 }, spanSource: "loc", nameConflict: true }]);
+  });
+
+  it("attributes identically when every map of the report is reversed", async () => {
+    const source = `export function outer(items: string[]): number {
+  const inner = (item: string): number => {
+    const match = (other: string): boolean => other === item;
+    return items.filter(match).length > 0 ? 1 : 0;
+  };
+  return items.map(inner).length;
+}
+`;
+    const methods = await parseSource(source);
+    const report = {
+      path: "src/sample.ts",
+      fnMap: {
+        "0": { name: "outer", decl: { start: { line: 1, column: 16 }, end: { line: 1, column: 21 } }, loc: { start: { line: 1, column: 47 }, end: { line: 7, column: 1 } } },
+        "1": { name: "(anonymous_1)", decl: { start: { line: 2, column: 16 }, end: { line: 2, column: 17 } }, loc: { start: { line: 2, column: 42 }, end: { line: 5, column: 3 } } },
+        "2": { name: "(anonymous_2)", decl: { start: { line: 3, column: 18 }, end: { line: 3, column: 19 } }, loc: { start: { line: 3, column: 46 }, end: { line: 3, column: 60 } } }
+      },
+      statementMap: {
+        "0": { start: { line: 2, column: 16 }, end: { line: 5, column: 3 } },
+        "1": { start: { line: 3, column: 18 }, end: { line: 3, column: 60 } },
+        "2": { start: { line: 3, column: 46 }, end: { line: 3, column: 60 } },
+        "3": { start: { line: 4, column: 4 }, end: { line: 4, column: 50 } },
+        "4": { start: { line: 6, column: 2 }, end: { line: 6, column: 33 } }
+      },
+      s: { "0": 1, "1": 2, "2": 0, "3": 2, "4": 1 },
+      branchMap: {
+        "0": { type: "cond-expr", loc: { start: { line: 4, column: 11 }, end: { line: 4, column: 49 } }, locations: [{ start: { line: 4, column: 44 }, end: { line: 4, column: 45 } }, { start: { line: 4, column: 48 }, end: { line: 4, column: 49 } }] }
+      },
+      b: { "0": [2, 0] }
+    };
+    const reverse = (map: Record<string, unknown>, hits: Record<string, unknown>) => {
+      const keys = Object.keys(map).reverse();
+      return [
+        Object.fromEntries(keys.map((key, index) => [String(index), map[key]])),
+        Object.fromEntries(keys.map((key, index) => [String(index), hits[key]]))
+      ];
+    };
+    const [statementMap, s] = reverse(report.statementMap, report.s);
+    const [branchMap, b] = reverse(report.branchMap, report.b);
+    const [fnMap] = reverse(report.fnMap, {});
+    const forward = await parseReport({ "src/sample.ts": report });
+    const backward = await parseReport({ "src/sample.ts": { ...report, statementMap, s, branchMap, b, fnMap } });
+
+    const summarize = (fileCoverage: FileCoverage) =>
+      coverageForMethods(methods, fileCoverage).map((coverage) => [coverage.coverage.percent, coverage.coverage.unknownReason]);
+    expect(summarize(forward[0]!)).toEqual([
+      [100, null],
+      [50, null],
+      [0, null]
+    ]);
+    expect(summarize(backward[0]!)).toEqual(summarize(forward[0]!));
+  });
+});

@@ -518,7 +518,7 @@ export function enumDeclOnly(): void {
     ]);
   });
 
-  it("uses fnMap as a secondary matching aid when function columns drift", async () => {
+  it("reports counter_conflict when the matched fnMap span claims a branch that starts before the body", async () => {
     const projectRoot = await createTempDir("crap-coverage-");
     tempDirs.push(projectRoot);
     await writeProjectFiles(projectRoot, {
@@ -549,9 +549,9 @@ export function enumDeclOnly(): void {
       }).map(summarizeMethodCoverage)
     ).toEqual([
       {
-        coverage: { percent: 100.0, status: "measured", reason: null },
-        statement: { percent: 100.0, status: "measured", reason: null },
-        branch: { percent: 100.0, status: "measured", reason: null }
+        coverage: { percent: null, status: "unknown", reason: "counter_conflict" },
+        statement: { percent: null, status: "unknown", reason: "counter_conflict" },
+        branch: { percent: null, status: "unknown", reason: "counter_conflict" }
       }
     ]);
   });
@@ -951,7 +951,7 @@ export function enumDeclOnly(): void {
         ],
         functions: [
           {
-            span: { startLine: 2, startColumn: 29, endLine: 5, endColumn: Number.MAX_SAFE_INTEGER },
+            span: { startLine: 2, startColumn: 29, endLine: 6, endColumn: Number.MAX_SAFE_INTEGER },
             spanSource: "loc"
           }
         ]
@@ -961,6 +961,51 @@ export function enumDeclOnly(): void {
         coverage: { percent: 100.0, status: "measured", reason: null },
         statement: { percent: 100.0, status: "measured", reason: null },
         branch: { percent: 100.0, status: "measured", reason: null }
+      }
+    ]);
+  });
+
+  it("reports counter_conflict when the matched fnMap span ends before a counter of the body", async () => {
+    const projectRoot = await createTempDir("crap-coverage-");
+    tempDirs.push(projectRoot);
+    await writeProjectFiles(projectRoot, {
+      "package.json": '{"name":"fixture","private":true}',
+      "src/sample.ts": `class Example {
+  render(flag: boolean): number {
+    if (flag) {
+      return 1;
+    }
+    return 0;
+  }
+}
+`
+    });
+
+    const methods = await parseFileMethods(path.join(projectRoot, "src", "sample.ts"));
+    expect(
+      coverageForMethods(methods, {
+        statements: [
+          { span: { startLine: 4, startColumn: 6, endLine: 4, endColumn: 15 }, hits: 1 },
+          { span: { startLine: 6, startColumn: 4, endLine: 6, endColumn: 13 }, hits: 1 }
+        ],
+        branches: [
+          {
+            span: { startLine: 3, startColumn: 4, endLine: 5, endColumn: 5 },
+            hits: [1, 1]
+          }
+        ],
+        functions: [
+          {
+            span: { startLine: 2, startColumn: 29, endLine: 5, endColumn: Number.MAX_SAFE_INTEGER },
+            spanSource: "loc"
+          }
+        ]
+      }).map(summarizeMethodCoverage)
+    ).toEqual([
+      {
+        coverage: { percent: null, status: "unknown", reason: "counter_conflict" },
+        statement: { percent: null, status: "unknown", reason: "counter_conflict" },
+        branch: { percent: null, status: "unknown", reason: "counter_conflict" }
       }
     ]);
   });
@@ -983,8 +1028,8 @@ export function enumDeclOnly(): void {
       }).map(summarizeMethodCoverage)
     ).toEqual([
       {
-        coverage: { percent: null, status: "unknown", reason: "statement_unattributed" },
-        statement: { percent: null, status: "unknown", reason: "statement_unattributed" },
+        coverage: { percent: null, status: "unknown", reason: "counter_conflict" },
+        statement: { percent: null, status: "unknown", reason: "counter_conflict" },
         branch: { percent: null, status: "structural_na", reason: null }
       }
     ]);
@@ -1190,6 +1235,11 @@ export function enumDeclOnly(): void {
         hits: [1, 0.5]
       }
     ]);
+    expect(fileCoverage.uncertainCounters).toEqual([
+      { type: "statement", lines: null, hits: 2 },
+      { type: "statement", lines: { startLine: 4, endLine: 4 }, hits: 3 },
+      { type: "branch", lines: null, hits: [2] }
+    ]);
     expect(fileCoverage.functions).toEqual([
       {
         declarationStart: undefined,
@@ -1252,6 +1302,10 @@ export function enumDeclOnly(): void {
     expect(fileCoverage.statements).toEqual([]);
     expect(fileCoverage.branches).toEqual([]);
     expect(fileCoverage.functions).toEqual([]);
+    expect(fileCoverage.uncertainCounters).toEqual([
+      { type: "statement", lines: { startLine: 4, endLine: 4 }, hits: 1 },
+      { type: "branch", lines: null, hits: [1] }
+    ]);
   });
 
   it("prefers the most specific loc span when duplicate fnMap entries share an identity", async () => {

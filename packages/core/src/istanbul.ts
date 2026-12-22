@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { isAbsolutePath, normalizePathForMatch } from "./utils.js";
+import { MAX_COLUMN, comparePosition, stringifySpan } from "./sourceSpans.js";
+import type { LineRange } from "./sourceSpans.js";
 import type { SourceSpan } from "./types.js";
 import type {
   BranchCoverageUnit,
@@ -9,16 +11,27 @@ import type {
   FileCoverage,
   FunctionCoverageUnit,
   FunctionSpanSource,
-  StatementCoverageUnit
+  StatementCoverageUnit,
+  UncertainCoverageCounter
 } from "./coverageUnits.js";
-
-const MAX_COLUMN = Number.MAX_SAFE_INTEGER;
 
 export { coverageForMethods } from "./coverageAttribution.js";
 export type { MethodCoverage } from "./coverageNormalization.js";
 export type { FileCoverage } from "./coverageUnits.js";
 
 type JsonRecord = Record<string, unknown>;
+
+type CounterLocation =
+  | { precision: "precise"; span: SourceSpan }
+  | { precision: "imprecise"; lines: LineRange }
+  | { precision: "unlocatable" };
+
+const UNLOCATABLE: CounterLocation = { precision: "unlocatable" };
+
+interface ParsedCounters<T> {
+  precise: T[];
+  uncertain: UncertainCoverageCounter[];
+}
 
 export class CoverageReportParseError extends Error {
   readonly reportPath: string;
@@ -58,45 +71,68 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function parseStatements(statementMapValue: unknown, hitsValue: unknown): StatementCoverageUnit[] {
+function parseStatements(statementMapValue: unknown, hitsValue: unknown): ParsedCounters<StatementCoverageUnit> {
+  const parsed: ParsedCounters<StatementCoverageUnit> = { precise: [], uncertain: [] };
   if (!isRecord(statementMapValue) || !isRecord(hitsValue)) {
-    return [];
+    return parsed;
   }
 
-  const statements: StatementCoverageUnit[] = [];
   for (const [key, locationValue] of Object.entries(statementMapValue)) {
-    const statement = parseStatementEntry(locationValue, hitsValue[key]);
-    if (statement) {
-      statements.push(statement);
-    }
+    addStatementEntry(parsed, locationValue, hitsValue[key]);
   }
 
-  return deduplicateStatements(statements);
+  return { precise: deduplicateStatements(parsed.precise), uncertain: parsed.uncertain };
 }
 
-function parseStatementEntry(locationValue: unknown, hitsValue: unknown): StatementCoverageUnit | null {
+function addStatementEntry(
+  parsed: ParsedCounters<StatementCoverageUnit>,
+  locationValue: unknown,
+  hitsValue: unknown
+): void {
   const hits = parseFiniteNumber(hitsValue);
   if (hits === null) {
-    return null;
+    return;
   }
-  const span = parseSpan(locationValue);
-  return span === null ? null : { span, hits };
+  const location = classifyLocation(locationValue);
+  if (location.precision === "precise") {
+    parsed.precise.push({ span: location.span, hits });
+    return;
+  }
+  parsed.uncertain.push({ type: "statement", lines: locationLines(location), hits });
 }
 
-function parseBranches(branchMapValue: unknown, hitsValue: unknown): BranchCoverageUnit[] {
+function parseBranches(branchMapValue: unknown, hitsValue: unknown): ParsedCounters<BranchCoverageUnit> {
+  const parsed: ParsedCounters<BranchCoverageUnit> = { precise: [], uncertain: [] };
   if (!isRecord(branchMapValue) || !isRecord(hitsValue)) {
-    return [];
+    return parsed;
   }
 
-  const branches: BranchCoverageUnit[] = [];
   for (const [key, branchValue] of Object.entries(branchMapValue)) {
-    const branch = toBranchCoverageUnit(branchValue, hitsValue[key]);
-    if (branch) {
-      branches.push(branch);
-    }
+    addBranchEntry(parsed, branchValue, hitsValue[key]);
   }
 
-  return deduplicateBranches(branches);
+  return { precise: deduplicateBranches(parsed.precise), uncertain: parsed.uncertain };
+}
+
+function addBranchEntry(parsed: ParsedCounters<BranchCoverageUnit>, branchValue: unknown, hitsValue: unknown): void {
+  if (!isRecord(branchValue)) {
+    return;
+  }
+  const hits = parseHitArray(hitsValue);
+  if (hits.length === 0) {
+    return;
+  }
+  const kind = typeof branchValue.type === "string" ? { kind: branchValue.type } : {};
+  const location = classifyBranchLocation(branchValue);
+  if (location.precision === "precise") {
+    parsed.precise.push({ span: location.span, hits, ...kind });
+    return;
+  }
+  parsed.uncertain.push({ type: "branch", lines: locationLines(location), hits, ...kind });
+}
+
+function locationLines(location: CounterLocation): LineRange | null {
+  return location.precision === "imprecise" ? location.lines : null;
 }
 
 function parseCoverageEntry(
@@ -114,12 +150,15 @@ function parseCoverageEntry(
   }
 
   const resolved = isAbsolutePath(sourcePath) ? sourcePath : path.resolve(sourceRoot, sourcePath);
+  const statements = parseStatements(entryValue.statementMap, entryValue.s);
+  const branches = parseBranches(entryValue.branchMap, entryValue.b);
   return {
     normalizedPath: normalizePathForMatch(resolved),
     coverage: {
-      statements: parseStatements(entryValue.statementMap, entryValue.s),
-      branches: parseBranches(entryValue.branchMap, entryValue.b),
-      functions: parseFunctions(entryValue.fnMap)
+      statements: statements.precise,
+      branches: branches.precise,
+      functions: parseFunctions(entryValue.fnMap),
+      uncertainCounters: [...statements.uncertain, ...branches.uncertain]
     }
   };
 }
@@ -129,13 +168,12 @@ function mergeCoverageEntry(
   entry: { normalizedPath: string; coverage: FileCoverage }
 ): void {
   const merged = records.get(entry.normalizedPath) ?? { statements: [], branches: [], functions: [] };
-  merged.statements.push(...entry.coverage.statements);
-  merged.branches.push(...entry.coverage.branches);
-  merged.functions.push(...entry.coverage.functions);
   records.set(entry.normalizedPath, {
-    statements: deduplicateStatements(merged.statements),
-    branches: deduplicateBranches(merged.branches),
-    functions: deduplicateFunctions(merged.functions)
+    statements: deduplicateStatements([...merged.statements, ...entry.coverage.statements]),
+    branches: deduplicateBranches([...merged.branches, ...entry.coverage.branches]),
+    functions: deduplicateFunctions([...merged.functions, ...entry.coverage.functions]),
+    // Uncertain counters cannot be told apart from each other, so they are never merged or deduplicated.
+    uncertainCounters: [...(merged.uncertainCounters ?? []), ...(entry.coverage.uncertainCounters ?? [])]
   });
 }
 
@@ -155,19 +193,49 @@ function parseFunctions(fnMapValue: unknown): FunctionCoverageUnit[] {
   return deduplicateFunctions(functions);
 }
 
-function parseFirstLocation(value: unknown): SourceSpan | null {
-  if (!Array.isArray(value)) {
+/**
+ * Decides how precisely a counter can be located before any validation could discard it.
+ * A counter needs a known start column to be precise; an unknown end column is allowed.
+ */
+function classifyLocation(value: unknown): CounterLocation {
+  if (!isRecord(value)) {
+    return UNLOCATABLE;
+  }
+  const lines = parseLineRange(value);
+  if (lines === null) {
+    return UNLOCATABLE;
+  }
+  const span = parseCounterSpan(value);
+  return span ? { precision: "precise", span } : { precision: "imprecise", lines };
+}
+
+function classifyBranchLocation(branchValue: JsonRecord): CounterLocation {
+  const locations = Array.isArray(branchValue.locations) ? (branchValue.locations as unknown[]) : [];
+  const classified = [branchValue.loc, ...locations].map(classifyLocation);
+  const precise = classified.find((location) => location.precision === "precise");
+  if (precise) {
+    return precise;
+  }
+  const imprecise = classified.find((location) => location.precision === "imprecise");
+  if (imprecise) {
+    return imprecise;
+  }
+  const line = parseLineNumber(branchValue.line);
+  return line === null ? UNLOCATABLE : { precision: "imprecise", lines: { startLine: line, endLine: line } };
+}
+
+function parseLineRange(value: JsonRecord): LineRange | null {
+  const startLine = isRecord(value.start) ? parseLineNumber(value.start.line) : null;
+  const endLine = isRecord(value.end) ? parseLineNumber(value.end.line) : null;
+  if (startLine === null || endLine === null || startLine > endLine) {
     return null;
   }
+  return { startLine, endLine };
+}
 
-  for (const location of value) {
-    const span = parseSpan(location);
-    if (span) {
-      return span;
-    }
-  }
-
-  return null;
+function parseCounterSpan(value: JsonRecord): SourceSpan | null {
+  const start = parseKnownPosition(value.start);
+  return start === null ? null : spanFrom(start, parsePosition(value.end));
 }
 
 function parseLineSpan(value: unknown): SourceSpan | null {
@@ -188,13 +256,12 @@ function parseSpan(value: unknown): SourceSpan | null {
   if (!isRecord(value)) {
     return null;
   }
-
   const start = parsePosition(value.start);
-  const end = parsePosition(value.end);
-  if (start === null || end === null) {
-    return null;
-  }
-  if (comparePosition(start.line, start.column, end.line, end.column) > 0) {
+  return start === null ? null : spanFrom(start, parsePosition(value.end));
+}
+
+function spanFrom(start: CoveragePosition, end: CoveragePosition | null): SourceSpan | null {
+  if (end === null || comparePosition(start.line, start.column, end.line, end.column) > 0) {
     return null;
   }
 
@@ -206,7 +273,7 @@ function parseSpan(value: unknown): SourceSpan | null {
   };
 }
 
-function parsePosition(value: unknown): { line: number; column: number } | null {
+function parsePosition(value: unknown): CoveragePosition | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -222,6 +289,15 @@ function parsePosition(value: unknown): { line: number; column: number } | null 
   }
 
   return { line, column };
+}
+
+function parseKnownPosition(value: unknown): CoveragePosition | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const line = parseLineNumber(value.line);
+  const column = parseColumnNumber(value.column);
+  return line === null || column === null ? null : { line, column };
 }
 
 function parseHitArray(value: unknown): number[] {
@@ -272,6 +348,7 @@ function deduplicateBranches(branches: BranchCoverageUnit[]): BranchCoverageUnit
       continue;
     }
     deduplicated.set(key, {
+      ...existing,
       span: branch.span,
       hits: mergeBranchHits(existing.hits, branch.hits)
     });
@@ -290,29 +367,8 @@ function deduplicateFunctions(functions: FunctionCoverageUnit[]): FunctionCovera
   return [...deduplicated.values()].map(selectCanonicalFunctionEntry);
 }
 
-function stringifySpan(span: SourceSpan): string {
-  return [span.startLine, span.startColumn, span.endLine, span.endColumn].join(":");
-}
-
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function toBranchCoverageUnit(branchValue: unknown, hitsValue: unknown): BranchCoverageUnit | null {
-  if (!isRecord(branchValue)) {
-    return null;
-  }
-
-  const hits = parseHitArray(hitsValue);
-  const span = resolveBranchSpan(branchValue);
-  if (hits.length === 0 || span === null) {
-    return null;
-  }
-  return { span, hits };
-}
-
-function resolveBranchSpan(branchValue: JsonRecord): SourceSpan | null {
-  return parseSpan(branchValue.loc) ?? parseFirstLocation(branchValue.locations) ?? parseLineSpan(branchValue.line);
 }
 
 function resolveFunctionEntry(entryValue: unknown): FunctionCoverageUnit | null {
@@ -386,16 +442,26 @@ function functionIdentityKey(entry: FunctionCoverageUnit): string {
 }
 
 function selectCanonicalFunctionEntry(entries: FunctionCoverageUnit[]): FunctionCoverageUnit {
-  const uniqueBySpan = new Map<string, FunctionCoverageUnit>();
-  for (const entry of entries) {
-    const key = stringifySpan(entry.span);
-    const existing = uniqueBySpan.get(key);
-    if (!existing || compareFunctionSpecificity(entry, existing) < 0) {
-      uniqueBySpan.set(key, entry);
-    }
-  }
+  // A total order makes the choice independent of the order of the report entries.
+  const canonical = [...entries].sort(compareFunctionSpecificity)[0]!;
+  return withCanonicalName(canonical, entries);
+}
 
-  return [...uniqueBySpan.values()].sort(compareFunctionSpecificity)[0]!;
+function withCanonicalName(canonical: FunctionCoverageUnit, group: FunctionCoverageUnit[]): FunctionCoverageUnit {
+  const names = [...new Set(group.map((entry) => entry.name).filter(isNamedFunction))];
+  if (names.length <= 1) {
+    return canonical;
+  }
+  const base = names.find((candidate) => names.every((name) => name === candidate || isVariantName(name, candidate)));
+  return base === undefined ? { ...canonical, nameConflict: true } : { ...canonical, name: base };
+}
+
+function isNamedFunction(name: string | undefined): name is string {
+  return name !== undefined && !name.startsWith("(");
+}
+
+function isVariantName(name: string, base: string): boolean {
+  return name.startsWith(`${base}_`) && /^\d+$/.test(name.slice(base.length + 1));
 }
 
 function compareFunctionSpecificity(left: FunctionCoverageUnit, right: FunctionCoverageUnit): number {
@@ -403,8 +469,22 @@ function compareFunctionSpecificity(left: FunctionCoverageUnit, right: FunctionC
     functionSpanSourceRank(left.spanSource) - functionSpanSourceRank(right.spanSource),
     spanLineCount(left.span) - spanLineCount(right.span),
     comparePosition(right.span.startLine, right.span.startColumn, left.span.startLine, left.span.startColumn),
-    comparePosition(left.span.endLine, left.span.endColumn, right.span.endLine, right.span.endColumn)
+    comparePosition(left.span.endLine, left.span.endColumn, right.span.endLine, right.span.endColumn),
+    compareText(left.name ?? "", right.name ?? ""),
+    compareText(declarationKey(left), declarationKey(right))
   ]);
+}
+
+function declarationKey(entry: FunctionCoverageUnit): string {
+  const declaration = entry.declarationStart;
+  return declaration ? `${declaration.line}:${declaration.column}` : "";
+}
+
+function compareText(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
 }
 
 const FUNCTION_SPAN_SOURCE_RANK: Record<FunctionSpanSource, number> = {
@@ -423,13 +503,6 @@ function spanLineCount(span: SourceSpan): number {
 
 function firstNonZeroComparison(comparisons: number[]): number {
   return comparisons.find((comparison) => comparison !== 0) ?? 0;
-}
-
-function comparePosition(leftLine: number, leftColumn: number, rightLine: number, rightColumn: number): number {
-  if (leftLine !== rightLine) {
-    return leftLine - rightLine;
-  }
-  return leftColumn - rightColumn;
 }
 
 function mergeBranchHits(existingHits: number[], nextHits: number[]): number[] {

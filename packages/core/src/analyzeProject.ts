@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { CRAP_THRESHOLD, thresholdWarning, validateThreshold } from "./constants.js";
-import { coverageForMethods } from "./coverageAttribution.js";
+import { coverageForMethods, hasUnlocatableCounters } from "./coverageAttribution.js";
 import { ensureCoverageReport, expectedCoveragePath } from "./coverage.js";
 import type { FileCoverage } from "./coverageUnits.js";
 import { calculateCrapScore, maxCrap } from "./crapScore.js";
@@ -274,11 +274,43 @@ async function analyzeFile(
     fileCoverage.coverage,
     fileCoverage.unknownReason ?? undefined
   );
-  const metrics = descriptors.map((descriptor, index) =>
-    toMetric(descriptor, methodCoverage[index]!, filePath, relativePath, moduleRoot, context.stderr, warnings)
-  );
+  const fileCounterConflict = hasUnlocatableCounters(fileCoverage.coverage);
+  warnings.push(...emitWarnings(context.stderr, [unlocatableCounterWarning(relativePath, fileCounterConflict)]));
+  const metrics = descriptors.map((descriptor, index) => {
+    const coverage = methodCoverage[index]!;
+    warnings.push(
+      ...emitWarnings(context.stderr, [methodCoverageWarning(descriptor, coverage, relativePath, fileCounterConflict)])
+    );
+    return toMetric(descriptor, coverage, filePath, relativePath, moduleRoot);
+  });
 
   return { metrics, warnings };
+}
+
+function emitWarnings(stderr: AnalyzeProjectOptions["stderr"], messages: Array<string | null>): string[] {
+  return messages.filter((message): message is string => message !== null).map((message) => emitWarning(stderr, message));
+}
+
+function unlocatableCounterWarning(relativePath: string, fileCounterConflict: boolean): string | null {
+  return fileCounterConflict
+    ? `Warning: Coverage report for ${relativePath} contains counters without a usable source location. Coverage for every function in this file will be N/A.`
+    : null;
+}
+
+function methodCoverageWarning(
+  descriptor: MethodDescriptor,
+  coverage: ReturnType<typeof coverageForMethods>[number],
+  relativePath: string,
+  fileCounterConflict: boolean
+): string | null {
+  const reason = coverage.coverage.unknownReason;
+  if (reason === "fnmap_conflict") {
+    return `Warning: Function coverage metadata in ${relativePath} could not be matched unambiguously for ${descriptor.displayName}. Coverage will be N/A.`;
+  }
+  if (reason === "counter_conflict" && !fileCounterConflict) {
+    return `Warning: Coverage counters in ${relativePath} could not be attributed reliably to ${descriptor.displayName}. Coverage will be N/A.`;
+  }
+  return null;
 }
 
 function toMetric(
@@ -286,19 +318,9 @@ function toMetric(
   coverage: ReturnType<typeof coverageForMethods>[number],
   filePath: string,
   relativePath: string,
-  moduleRoot: string,
-  stderr: AnalyzeProjectOptions["stderr"],
-  warnings: string[]
+  moduleRoot: string
 ): MethodMetrics {
   const coveragePercent = coverage.coverage.percent;
-  if (coverage.coverage.unknownReason === "fnmap_conflict") {
-    warnings.push(
-      emitWarning(
-        stderr,
-        `Warning: Function coverage metadata in ${relativePath} could not be matched unambiguously for ${descriptor.displayName}. Coverage will be N/A.`
-      )
-    );
-  }
 
   return {
     ...descriptor,

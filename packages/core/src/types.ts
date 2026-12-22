@@ -15,6 +15,7 @@ export type CoverageUnknownReason =
   | "file_ambiguous"
   | "file_unmatched"
   | "fnmap_conflict"
+  | "counter_conflict"
   | "statement_unattributed"
   | "branch_unattributed";
 
@@ -62,6 +63,11 @@ export interface MethodDescriptor {
   endLine: number;
   complexity: number;
   bodySpan: SourceSpan;
+  /**
+   * Parameter lists of every function-like node inside this body. Coverage counters located there (default values)
+   * belong to no function body. When absent, the structure is unknown and such counters cannot be excluded reliably.
+   */
+  nestedParameterSpans?: SourceSpan[];
   expectsStatementCoverage: boolean;
   expectsBranchCoverage: boolean;
 }

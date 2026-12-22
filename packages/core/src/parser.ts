@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 
+import { spanContains } from "./sourceSpans.js";
 import { resolveScriptKind } from "./utils.js";
 import type { MethodDescriptor, SourceSpan } from "./types.js";
 
@@ -51,6 +52,15 @@ const NESTED_BOUNDARY_KINDS = new Set([
   ts.SyntaxKind.ClassDeclaration,
   ts.SyntaxKind.ClassExpression
 ]);
+const FUNCTION_LIKE_KINDS = new Set([
+  ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.FunctionExpression,
+  ts.SyntaxKind.ArrowFunction,
+  ts.SyntaxKind.MethodDeclaration,
+  ts.SyntaxKind.Constructor,
+  ts.SyntaxKind.GetAccessor,
+  ts.SyntaxKind.SetAccessor
+]);
 
 export async function parseFileMethods(filePath: string): Promise<MethodDescriptor[]> {
   const sourceText = await readFile(filePath, "utf8");
@@ -58,17 +68,41 @@ export async function parseFileMethods(filePath: string): Promise<MethodDescript
   const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
   throwIfParseDiagnostics(sourceFile);
   const methods: MethodDescriptor[] = [];
+  const parameterSpans: SourceSpan[] = [];
 
   const visit = (node: ts.Node): void => {
     const descriptor = toMethodDescriptor(node, sourceFile);
     if (descriptor) {
       methods.push(descriptor);
     }
+    const parameterSpan = parameterListSpan(node, sourceFile);
+    if (parameterSpan) {
+      parameterSpans.push(parameterSpan);
+    }
     ts.forEachChild(node, visit);
   };
 
   visit(sourceFile);
-  return methods;
+  return methods.map((method) => ({
+    ...method,
+    nestedParameterSpans: parameterSpans.filter((span) => spanContains(method.bodySpan, span))
+  }));
+}
+
+function parameterListSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan | null {
+  if (!isFunctionLikeWithParameters(node)) {
+    return null;
+  }
+  const first = node.parameters[0];
+  const last = node.parameters[node.parameters.length - 1];
+  if (!first || !last) {
+    return null;
+  }
+  return toSourceSpanBetween(first.getStart(sourceFile), last.end, sourceFile);
+}
+
+function isFunctionLikeWithParameters(node: ts.Node): node is ts.FunctionLikeDeclaration {
+  return FUNCTION_LIKE_KINDS.has(node.kind) && (node as ts.FunctionLikeDeclaration).parameters.length > 0;
 }
 
 function throwIfParseDiagnostics(sourceFile: ts.SourceFile): void {
@@ -482,8 +516,12 @@ function countCyclomaticComplexity(node: ts.FunctionLikeDeclaration): number {
 }
 
 function toSourceSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan {
-  const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-  const end = sourceFile.getLineAndCharacterOfPosition(node.end);
+  return toSourceSpanBetween(node.getStart(sourceFile), node.end, sourceFile);
+}
+
+function toSourceSpanBetween(startOffset: number, endOffset: number, sourceFile: ts.SourceFile): SourceSpan {
+  const start = sourceFile.getLineAndCharacterOfPosition(startOffset);
+  const end = sourceFile.getLineAndCharacterOfPosition(endOffset);
   return {
     startLine: start.line + 1,
     startColumn: start.character,

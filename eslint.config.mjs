@@ -45,5 +45,19 @@ export default tseslint.config(
       "preserve-caught-error": "off",
       "prefer-const": "error"
     }
+  },
+  {
+    // Keep the compiler behind one module so a compiler migration (#232) touches only the parser.
+    files: ["packages/core/src/**/*.ts"],
+    ignores: ["packages/core/src/parser.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "typescript", message: "Only parser.ts may depend on the TypeScript compiler." }],
+          patterns: [{ group: ["typescript/*"], message: "Only parser.ts may depend on the TypeScript compiler." }]
+        }
+      ]
+    }
   }
 );

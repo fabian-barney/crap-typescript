@@ -222,6 +222,422 @@
           "coverage": 100
         }
       ]
+    },
+    {
+      "name": "#250 layout A: trailing space extends the reported end column",
+      "fixture": "compatibility-matrix/issue-250-trailing-space",
+      "notes": [
+        "onSave: complexity 2 (ternary); statements 2/2 (own body, nested callback), branches 1/2 -> coverage 50%; CRAP = 2^2 * 0.5^3 + 2 = 2.5.",
+        "wire: complexity 1; statement 1/1 -> 100%; CRAP 1. Before #254, onSave was N/A (fnmap_conflict) and its counters leaked into wire (50%, CRAP 1.125)."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "schedule",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "register",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "wire",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "onSave",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "#250 layout B: unknown end column on a one-line property",
+      "fixture": "compatibility-matrix/issue-250-null-end",
+      "notes": [
+        "onSave: complexity 2 (ternary); statements 2/2 (own body, nested callback), branches 1/2 -> coverage 50%; CRAP = 2^2 * 0.5^3 + 2 = 2.5.",
+        "wire: complexity 1; statement 1/1 -> 100%; CRAP 1. Before #254, onSave was N/A (fnmap_conflict) and its counters leaked into wire (50%, CRAP 1.125)."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "schedule",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "register",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "wire",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "onSave",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "#250 variant: block-bodied nested callback on the same line",
+      "fixture": "compatibility-matrix/issue-250-block-callback",
+      "notes": [
+        "retry: complexity 2; statement 1/1, branches 1/2 -> 50%; CRAP = 4 * 0.125 + 2 = 2.5.",
+        "loaders.load: complexity 2; statements 1/2 (nested callback uncovered), branches 2/2 -> 50%; CRAP 2.5. Losing the nested counter would give 100% and CRAP 2."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "retry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "loaders.load",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "fnMap conflict on a parent with a measurable child",
+      "fixture": "compatibility-matrix/nested-conflict-parent",
+      "notes": [
+        "parent: two drifted fnMap entries, neither starting at the body start -> fnmap_conflict.",
+        "child: complexity 2; statements 2/3, branches 1/2 -> 50%; CRAP 2.5."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for parent. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parent",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        },
+        {
+          "name": "child",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "fnMap conflict on a child with a measurable grandchild",
+      "fixture": "compatibility-matrix/nested-conflict-child",
+      "notes": [
+        "inner: fnmap_conflict; its counters stay with it and are discarded.",
+        "outer: statements 2/2 -> 100%, CRAP 1 (before #254: inner's branch leaked in, 50%, CRAP 1.125). match: 1/1 -> 100%, CRAP 1."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for inner. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "outer",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "inner",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        },
+        {
+          "name": "match",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "counters of a conflicted child do not leak into the parent",
+      "fixture": "compatibility-matrix/parent-leak",
+      "notes": [
+        "parentLeak: statement 1/1 -> 100%, CRAP 1. Before #254 the child's two uncovered statements leaked in: 1/3 = 33.3%, CRAP 1.296."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for child. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parentLeak",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "child",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        }
+      ]
+    },
+    {
+      "name": "leftward start drift over a parent conditional",
+      "fixture": "compatibility-matrix/leftward-start-drift",
+      "notes": [
+        "The fnMap span of scale starts at the parent's conditional on the same line. The AST says chooser, Istanbul says scale: contested.",
+        "Before #254: chooser 100% (CRAP 2) and scale 50% (CRAP 1.125), both wrong."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to chooser. Coverage will be N/A.",
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to scale. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "chooser",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        },
+        {
+          "name": "scale",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "unused default parameter of a nested callback",
+      "fixture": "compatibility-matrix/nested-default-parameter",
+      "notes": [
+        "classify: complexity 6 (4 ifs, 1 ternary); statements 11/11, branches 10/10 -> 100%; CRAP 6.0, within the default threshold 6.",
+        "The default-arg branch [0] lies in the callback's parameter list and is excluded. Before #254 it counted: 10/11 branches, CRAP 6.027, gate failed."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "classify",
+          "coverage": 100,
+          "crapScore": 6,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "unknown start column on a line with another statement",
+      "fixture": "compatibility-matrix/null-start-column",
+      "notes": [
+        "The statement with an unknown start column shares line 3 with `return value;`: contested. Before #254 it was dropped silently: 2/3 statements, CRAP 2.148."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to parseCount. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parseCount",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "line-only branch on a line shared by a parent and a nested child",
+      "fixture": "compatibility-matrix/line-only-branch-shared",
+      "notes": [
+        "The branch is known only by line 2, where both route and pick have code: contested for both. Before #254 it went to route."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to route. Coverage will be N/A.",
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to pick. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "route",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        },
+        {
+          "name": "pick",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "colliding line-only branches",
+      "fixture": "compatibility-matrix/colliding-line-only-branches",
+      "notes": [
+        "Two line-only branches [1, 0] and [0, 1] on one line cannot be told apart: contested. Before #254 they were merged into [1, 1]: 100%, CRAP 3."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to pickBoth. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "pickBoth",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "non-ASCII, emoji, comments and multi-line expressions",
+      "fixture": "compatibility-matrix/positions-unicode",
+      "notes": [
+        "Columns are UTF-16 code units: each emoji counts twice.",
+        "shout.loud: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5.",
+        "total: statements 1/3 (both chained callbacks uncovered) -> 33.3%; CRAP = (2/3)^3 + 1 = 1.296."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "decorate",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "apply",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "shout.loud",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "total",
+          "coverage": 33.3,
+          "crapScore": 1.296,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "TSX components with nested callbacks",
+      "fixture": "compatibility-matrix/tsx-nested-callbacks",
+      "notes": [
+        "List: statements 2/3 -> 66.7%; CRAP = (1/3)^3 + 1 = 1.037.",
+        "Row: one-line arrow with an unknown end column and a nested callback; statements 1/2 -> 50%; CRAP 1.125.",
+        "Badge: complexity 2; statement 1/1, branches 1/2 -> 50%; CRAP 2.5."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "List",
+          "coverage": 66.7,
+          "crapScore": 1.037,
+          "unknownReason": null
+        },
+        {
+          "name": "Row",
+          "coverage": 50,
+          "crapScore": 1.125,
+          "unknownReason": null
+        },
+        {
+          "name": "Badge",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "complex one-line arrow with a nested callback is measured and gated",
+      "fixture": "compatibility-matrix/gate-false-negative",
+      "notes": [
+        "checks.check: complexity 4 (&&, ||, ternary); never called -> 0%; CRAP = 16 + 4 = 20, over the threshold.",
+        "Before #254 it was N/A (fnmap_conflict) and the gate passed."
+      ],
+      "expectedThresholdExceeded": true,
+      "expectedMetrics": [
+        {
+          "name": "run",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "checks.check",
+          "coverage": 0,
+          "crapScore": 20,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "inner function whose unknown end column reaches past its parent",
+      "fixture": "compatibility-matrix/inner-null-end-past-parent",
+      "notes": [
+        "innerFn: the parent's fnMap entry also matches its line and is not nested inside it -> fnmap_conflict.",
+        "outerFn: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5. Before #254 innerFn's uncovered counters leaked in: 25%, CRAP 3.6875."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for innerFn. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "outerFn",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "innerFn",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        }
+      ]
+    },
+    {
+      "name": "neighbours on one line with an unknown end column and a later statement",
+      "fixture": "compatibility-matrix/neighbors-null-end",
+      "notes": [
+        "pair.first reports an unknown end column; its span is clamped to its body, so build keeps its later return statement.",
+        "build: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5. pair.first: 1/1 -> CRAP 1. pair.second: 0% -> CRAP 6.",
+        "Before #254: build 100% (CRAP 2) and pair.first 50% (CRAP 1.125)."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "build",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "pair.first",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "pair.second",
+          "coverage": 0,
+          "crapScore": 6,
+          "unknownReason": null
+        }
+      ]
     }
   ]
 }

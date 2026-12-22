@@ -760,4 +760,45 @@ export function createHandlers() {
     ]));
     expect(methods.filter((method) => method.displayName === "<assigned>")).toHaveLength(3);
   });
+
+  it("records the parameter lists of every function-like node nested in a body", async () => {
+    const tempDir = await createTempDir("crap-parser-");
+    tempDirs.push(tempDir);
+    const filePath = path.join(tempDir, "sample.ts");
+    const lines = [
+      "export function outer(a: number, b = 1): number {",
+      "  const inner = (x: number, y = 2) => x + y;",
+      "  [1].map(function (value, index) { return value + index; });",
+      "  class Local { method(p: string) { return p; } constructor(q: number) {} get v() { return 1; } set v(w: number) {} }",
+      "  return inner(a, b) + new Local().v + (() => 0)();",
+      "}"
+    ];
+    await writeFile(filePath, `${lines.join("\n")}\n`);
+    const span = (line: number, first: string, last: string) => ({
+      startLine: line,
+      startColumn: lines[line - 1]!.indexOf(first),
+      endLine: line,
+      endColumn: lines[line - 1]!.indexOf(last) + last.length
+    });
+
+    const methods = await parseFileMethods(filePath);
+
+    expect(methods.map((method) => [method.displayName, method.nestedParameterSpans])).toEqual([
+      [
+        "outer",
+        [
+          span(2, "x: number", "y = 2"),
+          span(3, "value, index", "value, index"),
+          span(4, "p: string", "p: string"),
+          span(4, "q: number", "q: number"),
+          span(4, "w: number", "w: number")
+        ]
+      ],
+      ["inner", []],
+      ["Local.method", []],
+      ["Local.constructor", []],
+      ["Local.get v", []],
+      ["Local.set v", []]
+    ]);
+  });
 });

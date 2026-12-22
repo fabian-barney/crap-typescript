@@ -1,0 +1,134 @@
+import { spanContains, spanContainsPosition, spanTouchesLines } from "./sourceSpans.js";
+import type { LineRange, SourcePosition } from "./sourceSpans.js";
+import type { SourceSpan } from "./types.js";
+
+export interface OwnershipMethod {
+  /** The method body from the TypeScript AST: the structural truth. */
+  bodySpan: SourceSpan;
+  /** The matched Istanbul function span, clamped to the body end; the body itself when no entry matched reliably. */
+  effectiveSpan: SourceSpan;
+  /** Parameter lists of function-like nodes inside the body; undefined when the structure is unknown. */
+  parameterSpans: SourceSpan[] | undefined;
+}
+
+export type CounterOwnership =
+  | { kind: "owned"; owner: number }
+  | { kind: "dropped" }
+  | { kind: "contested"; candidates: number[] };
+
+type StructuralOwner =
+  | { kind: "method"; index: number }
+  | { kind: "parameter" }
+  | { kind: "outside" }
+  | { kind: "unknown"; methods: number[] };
+
+interface Region {
+  span: SourceSpan;
+  method: number | null;
+}
+
+const DROPPED: CounterOwnership = { kind: "dropped" };
+const DEFAULT_ARGUMENT_BRANCH = "default-arg";
+
+/**
+ * Decides who owns a precisely located counter from its start position. The AST decides the owner; the Istanbul
+ * function spans must agree with it. Any disagreement makes the counter contested instead of guessing.
+ */
+export function preciseCounterOwnership(
+  methods: OwnershipMethod[],
+  start: SourcePosition,
+  branchKind: string | undefined
+): CounterOwnership {
+  const structural = structuralOwner(methods, start);
+  if (structural.kind === "parameter") {
+    return DROPPED;
+  }
+  const istanbulCandidates = methodIndices(methods, (method) => spanContainsPosition(method.effectiveSpan, start));
+  return resolveAgreement(methods, structural, istanbulCandidates, branchKind);
+}
+
+/**
+ * Attributes a counter known only by its lines when exactly one analyzed body can contain those lines and nothing
+ * else on them could be confused with it.
+ */
+export function impreciseCounterOwnership(
+  methods: OwnershipMethod[],
+  lines: LineRange,
+  branchKind: string | undefined,
+  hasSameTypeCollision: boolean
+): CounterOwnership {
+  const touching = methodIndices(methods, (method) => spanTouchesLines(method.bodySpan, lines));
+  if (touching.length === 0) {
+    return DROPPED;
+  }
+  const owner = innermostByAst(methods, touching);
+  const reliable = owner !== null && !hasSameTypeCollision && isReliableLineOwner(methods[owner]!, lines, branchKind);
+  return reliable ? { kind: "owned", owner } : { kind: "contested", candidates: touching };
+}
+
+function structuralOwner(methods: OwnershipMethod[], start: SourcePosition): StructuralOwner {
+  const regions = structuralRegions(methods).filter((region) => spanContainsPosition(region.span, start));
+  if (regions.length === 0) {
+    return { kind: "outside" };
+  }
+  const innermost = innermostRegion(regions);
+  if (innermost === undefined) {
+    return { kind: "unknown", methods: regions.flatMap((region) => (region.method === null ? [] : [region.method])) };
+  }
+  return innermost.method === null ? { kind: "parameter" } : { kind: "method", index: innermost.method };
+}
+
+function structuralRegions(methods: OwnershipMethod[]): Region[] {
+  return methods.flatMap((method, index) => [
+    { span: method.bodySpan, method: index },
+    ...(method.parameterSpans ?? []).map((span) => ({ span, method: null }))
+  ]);
+}
+
+function resolveAgreement(
+  methods: OwnershipMethod[],
+  structural: Exclude<StructuralOwner, { kind: "parameter" }>,
+  istanbulCandidates: number[],
+  branchKind: string | undefined
+): CounterOwnership {
+  if (structural.kind === "outside") {
+    return istanbulCandidates.length === 0 ? DROPPED : { kind: "contested", candidates: istanbulCandidates };
+  }
+  if (structural.kind === "unknown") {
+    return { kind: "contested", candidates: [...structural.methods, ...istanbulCandidates] };
+  }
+  const owner = structural.index;
+  const agrees = innermostByAst(methods, istanbulCandidates) === owner;
+  if (!agrees || isUnverifiableDefault(methods[owner]!, branchKind)) {
+    return { kind: "contested", candidates: [owner, ...istanbulCandidates] };
+  }
+  return { kind: "owned", owner };
+}
+
+function isReliableLineOwner(method: OwnershipMethod, lines: LineRange, branchKind: string | undefined): boolean {
+  return (
+    method.bodySpan.startLine < lines.startLine &&
+    lines.endLine < method.bodySpan.endLine &&
+    !isUnverifiableDefault(method, branchKind) &&
+    !(method.parameterSpans ?? []).some((span) => spanTouchesLines(span, lines))
+  );
+}
+
+/** Without parameter spans, a default-value counter inside the body may belong to a nested function's parameters. */
+function isUnverifiableDefault(method: OwnershipMethod, branchKind: string | undefined): boolean {
+  return branchKind === DEFAULT_ARGUMENT_BRANCH && method.parameterSpans === undefined;
+}
+
+/** The candidate whose body lies inside every other candidate's body; null when there is none or no single chain. */
+function innermostByAst(methods: OwnershipMethod[], candidates: number[]): number | null {
+  const regions = candidates.map((index) => ({ span: methods[index]!.bodySpan, method: index }));
+  return innermostRegion(regions)?.method ?? null;
+}
+
+function innermostRegion(regions: Region[]): Region | undefined {
+  return regions.find((candidate) => regions.every((other) => spanContains(other.span, candidate.span)));
+}
+
+function methodIndices(methods: OwnershipMethod[], predicate: (method: OwnershipMethod) => boolean): number[] {
+  return methods.flatMap((method, index) => (predicate(method) ? [index] : []));
+}
