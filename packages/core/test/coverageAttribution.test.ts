@@ -6,7 +6,6 @@ import { analyzeProject } from "../src/analyzeProject";
 import type { FileCoverage, FunctionCoverageUnit } from "../src/coverageUnits";
 import { coverageForMethods, parseCoverageReport } from "../src/istanbul";
 import { parseFileMethods } from "../src/parser";
-import { MAX_COLUMN } from "../src/sourceSpans";
 import type { MethodDescriptor, SourceSpan } from "../src/types";
 import { createTempDir, disposeTempDir, writeProjectFiles } from "./testUtils";
 
@@ -57,6 +56,14 @@ async function parseSource(source: string, fileName = "sample.ts"): Promise<Meth
   tempDirs.push(projectRoot);
   await writeProjectFiles(projectRoot, { [`src/${fileName}`]: source });
   return parseFileMethods(path.join(projectRoot, "src", fileName));
+}
+
+/** Line counters as v8-to-istanbul writes them: one per line, from column 0 to the end of the line. */
+function v8LineStatements(source: string, hits: number[]): FileCoverage["statements"] {
+  return hits.map((lineHits, index) => ({
+    span: { startLine: index + 1, startColumn: 0, endLine: index + 1, endColumn: source.split("\n")[index]!.length },
+    hits: lineHits
+  }));
 }
 
 function reasons(methods: MethodDescriptor[], fileCoverage: FileCoverage): Array<number | string | null> {
@@ -857,11 +864,7 @@ export class Registry {
 `;
     const outerSpan = { startLine: 1, startColumn: 7, endLine: 7, endColumn: 1 };
     const outerFunction = { name: "makeCursor", span: outerSpan, spanSource: "loc" as const, wholeFunction: true as const };
-    const lineStatements = (hits: number[]): FileCoverage["statements"] =>
-      hits.map((lineHits, index) => ({
-        span: { startLine: index + 1, startColumn: 0, endLine: index + 1, endColumn: MAX_COLUMN },
-        hits: lineHits
-      }));
+    const lineStatements = (hits: number[]): FileCoverage["statements"] => v8LineStatements(source, hits);
     const alternative = { span: { startLine: 4, startColumn: 68, endLine: 4, endColumn: 92 }, hits: [0], kind: "branch" };
 
     it("accepts a call-count range that ends past the method on its last line", async () => {
@@ -908,6 +911,101 @@ export class Registry {
 
       expect(reasons(methods, withoutMethodRange([1, 1, 1, 1, 1, 1, 1]))).toEqual([100, "counter_conflict"]);
       expect(reasons(methods, withoutMethodRange([1, 1, 1, 0, 0, 1, 1]))).toEqual([100, 0]);
+    });
+  });
+
+  it("keeps Babel reports with synthetic decl == loc entries out of the V8 rules", async () => {
+    const source = `const KEY = "k";
+
+export class Deco {
+  @log
+  [KEY](flag: boolean): number {
+    return flag ? 1 : 0;
+  }
+}
+`;
+    const methods = await parseSource(source);
+    expect(methods.map((method) => method.displayName)).toEqual(["Deco[KEY]"]);
+
+    // TypeScript's decorator helpers leave Babel tiny entries whose decl equals loc; only V8 ranges mark a V8 report.
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "(anonymous_1)", span: { startLine: 5, startColumn: 2, endLine: 5, endColumn: 3 }, spanSource: "loc", wholeFunction: true }
+        ],
+        statements: [
+          { span: { startLine: 5, startColumn: 2, endLine: 5, endColumn: 3 }, hits: 1 },
+          { span: { startLine: 6, startColumn: 4, endLine: 6, endColumn: 24 }, hits: 1 }
+        ],
+        branches: [{ span: { startLine: 6, startColumn: 11, endLine: 6, endColumn: 23 }, hits: [1, 0], kind: "cond-expr" }]
+      })
+    ).toEqual([50]);
+  });
+
+  it("drops line counters in the wrapped header of an uncalled method without a call count", async () => {
+    const source = `export class Store {
+  count(): number {
+    return 1;
+  }
+
+  [Symbol.for("export")](
+    format: string,
+  ): string {
+    return format.length > 0 ? "x" : "";
+  }
+}
+`;
+    const methods = await parseSource(source);
+    const countSpan = { startLine: 2, startColumn: 2, endLine: 4, endColumn: 3 };
+    expect(methods.map((method) => method.displayName)).toEqual(["Store.count", 'Store[Symbol.for("export")]']);
+
+    const report = (methodRanges: FileCoverage["branches"]): FileCoverage => ({
+      functions: [{ name: "count", span: countSpan, spanSource: "loc", wholeFunction: true }],
+      statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1]),
+      branches: [{ span: countSpan, hits: [1], kind: "branch" }, ...methodRanges]
+    });
+
+    // V8 never compiles an uncalled function, so its report has no fnMap entry and no range for it.
+    expect(reasons(methods, report([]))).toEqual([100, 0]);
+    // A range in its header that cannot be its call count is still contested, even outside any analyzed function.
+    expect(
+      reasons(methods, report([{ span: { startLine: 6, startColumn: 2, endLine: 11, endColumn: 0 }, hits: [1], kind: "branch" }]))
+    ).toEqual([100, "counter_conflict"]);
+  });
+
+  describe("the closing line of a function that continues past its range", () => {
+    const source = `export class Widget {
+  onClick = (
+    count: number,
+  ): number => {
+    const doubled = count * 2;
+    return doubled;
+  };
+}
+`;
+    const wholeSpan = { startLine: 2, startColumn: 12, endLine: 7, endColumn: 3 };
+    const onClick = { name: "onClick", span: wholeSpan, spanSource: "loc" as const, wholeFunction: true as const };
+
+    it("counts that line with the function's own call count", async () => {
+      const methods = await parseSource(source);
+      expect(methods[0]!.functionSpan).toEqual(wholeSpan);
+
+      // The line "  };" carries the enclosing count; set to 0 here, it must not count against a function that ran.
+      expect(
+        reasons(methods, {
+          functions: [onClick],
+          statements: v8LineStatements(source, [1, 1, 1, 1, 1, 0, 0, 1]),
+          branches: [{ span: wholeSpan, hits: [1], kind: "branch" }]
+        })
+      ).toEqual([66.66666666666666]);
+    });
+
+    it("drops that line for a function without a reported range", async () => {
+      const methods = await parseSource(source);
+
+      expect(
+        reasons(methods, { functions: [onClick], statements: v8LineStatements(source, [1, 1, 0, 0, 0, 0, 1, 1]), branches: [] })
+      ).toEqual([0]);
     });
   });
 

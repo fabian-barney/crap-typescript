@@ -1,6 +1,6 @@
 import type { CoverageUnknownReason, MethodDescriptor, SourceSpan } from "./types.js";
 import { computeMethodCoverage, unavailableMethodCoverage } from "./coverageNormalization.js";
-import { impreciseCounterOwnership, preciseCounterOwnership } from "./counterOwnership.js";
+import { V8_RANGE_KIND, impreciseCounterOwnership, preciseCounterOwnership } from "./counterOwnership.js";
 import type { CounterOwnership, OwnershipMethod } from "./counterOwnership.js";
 import { matchFunctionCoverage } from "./fnMapMatching.js";
 import type { FnMapMatch } from "./fnMapMatching.js";
@@ -10,9 +10,10 @@ import {
   lineRangesOverlap,
   spanContainsPosition,
   spanStart,
+  spansEqual,
   wholeLineSpan
 } from "./sourceSpans.js";
-import type { LineRange } from "./sourceSpans.js";
+import type { LineRange, SourcePosition } from "./sourceSpans.js";
 import type {
   BranchCoverageUnit,
   FileCoverage,
@@ -22,13 +23,19 @@ import type {
 } from "./coverageUnits.js";
 import type { MethodCoverage } from "./coverageNormalization.js";
 
-/** The branch type v8-to-istanbul gives every V8 range, including the range of a whole function. */
-const V8_RANGE_KIND = "branch";
-
 /** A method prepared for counter ownership, plus what its coverage needs to know about its V8 call count. */
 interface AttributedMethod extends OwnershipMethod {
   /** A V8 report without an fnMap entry or an identifiable call-count range for this function. */
   callCountUnknown: boolean;
+  /** In a V8 report, how to count the function's last line when that line continues past its range. */
+  closingLine?: ClosingLine | undefined;
+}
+
+interface ClosingLine {
+  /** Where the function's V8 range ends: its whole-function span, else the function itself. */
+  rangeEnd: SourcePosition;
+  /** The hits of the range itself, null when no range over the whole function is reported. */
+  callCount: number | null;
 }
 
 interface CounterAttribution {
@@ -47,7 +54,7 @@ export function coverageForMethods(
   }
 
   const matches = matchMethods(methods, fileCoverage);
-  const v8Report = fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND);
+  const v8Report = isV8Report(fileCoverage);
   const attributedMethods = methods.map((method, index) =>
     toAttributedMethod(method, matches[index], fileCoverage.branches, v8Report)
   );
@@ -55,6 +62,11 @@ export function coverageForMethods(
   return methods.map((method, index) =>
     methodCoverage(method, matches[index], attributedMethods[index]!, attribution, index)
   );
+}
+
+/** Only v8-to-istanbul writes `branch` ranges. */
+function isV8Report(fileCoverage: FileCoverage): boolean {
+  return fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND);
 }
 
 /** True when the report holds a counter without any usable location, which makes every attribution in the file unsafe. */
@@ -81,30 +93,64 @@ function toAttributedMethod(
   v8Report: boolean
 ): AttributedMethod {
   const wholeFunctionSpan = wholeFunctionSpanOf(method, match, branches);
-  const callCountUnknown = v8Report && match === undefined && wholeFunctionSpan === null;
   return {
     bodySpan: method.bodySpan,
-    effectiveSpan: effectiveSpanOf(method, match, callCountUnknown),
+    effectiveSpan: match ? clampToBodyEnd(match.span, method.bodySpan) : method.bodySpan,
     parameterSpans: method.nestedParameterSpans,
-    callCountUnknown,
-    ...(wholeFunctionSpan ? { wholeFunctionSpan } : {})
+    ...(wholeFunctionSpan ? { wholeFunctionSpan } : {}),
+    ...v8Attributes(method, match, wholeFunctionSpan, branches, v8Report)
   };
 }
 
-/**
- * The span through which Istanbul claims counters for a method. A function whose V8 call count cannot be identified
- * also claims its declaration header, so a range starting there is contested with the enclosing function instead of
- * silently crediting it.
- */
-function effectiveSpanOf(method: MethodDescriptor, match: FnMapMatch, callCountUnknown: boolean): SourceSpan {
-  if (match) {
-    return clampToBodyEnd(match.span, method.bodySpan);
-  }
+type V8Attributes = Pick<AttributedMethod, "callCountUnknown" | "unidentifiedHeader" | "closingLine">;
+
+/** What a V8-based report tells about a function beyond its spans: its call count and how to read its closing line. */
+function v8Attributes(
+  method: MethodDescriptor,
+  match: FnMapMatch,
+  wholeFunctionSpan: SourceSpan | null,
+  branches: BranchCoverageUnit[],
+  v8Report: boolean
+): V8Attributes {
+  const callCountUnknown = v8Report && match === undefined && wholeFunctionSpan === null;
+  return {
+    callCountUnknown,
+    unidentifiedHeader: callCountUnknown ? ownDeclarationHeader(method) : undefined,
+    closingLine: closingLineOf(method.functionSpan, wholeFunctionSpan, branches, v8Report)
+  };
+}
+
+function ownDeclarationHeader(method: MethodDescriptor): SourceSpan | undefined {
   const functionSpan = method.functionSpan;
-  if (callCountUnknown && functionSpan) {
-    return { ...method.bodySpan, startLine: functionSpan.startLine, startColumn: functionSpan.startColumn };
+  return functionSpan ? declarationHeader(method, functionSpan) : undefined;
+}
+
+/**
+ * A whole-function span that reaches the function's last line is V8's own range for it, even in a file where nothing
+ * ran; any other function in a V8 report is measured against its own end, with an unknown call count.
+ */
+function closingLineOf(
+  functionSpan: SourceSpan | undefined,
+  wholeFunctionSpan: SourceSpan | null,
+  branches: BranchCoverageUnit[],
+  v8Report: boolean
+): ClosingLine | undefined {
+  if (!functionSpan) {
+    return undefined;
   }
-  return method.bodySpan;
+  if (wholeFunctionSpan && endsOnLastLine(wholeFunctionSpan, functionSpan)) {
+    return { rangeEnd: spanEnd(wholeFunctionSpan), callCount: rangeHits(branches, wholeFunctionSpan) };
+  }
+  return v8Report ? { rangeEnd: spanEnd(functionSpan), callCount: null } : undefined;
+}
+
+function spanEnd(span: SourceSpan): SourcePosition {
+  return { line: span.endLine, column: span.endColumn };
+}
+
+function rangeHits(branches: BranchCoverageUnit[], span: SourceSpan): number | null {
+  const range = branches.find((branch) => branch.kind === V8_RANGE_KIND && spansEqual(branch.span, span));
+  return range?.hits[0] ?? null;
 }
 
 function wholeFunctionSpanOf(
@@ -172,7 +218,7 @@ function clampToBodyEnd(span: SourceSpan, bodySpan: SourceSpan): SourceSpan {
   return { ...span, endLine: bodySpan.endLine, endColumn: bodySpan.endColumn };
 }
 
-function attributeCounters(methods: OwnershipMethod[], fileCoverage: FileCoverage): CounterAttribution {
+function attributeCounters(methods: AttributedMethod[], fileCoverage: FileCoverage): CounterAttribution {
   const fileConflict = hasUnlocatableCounters(fileCoverage);
   const attribution: CounterAttribution = {
     statements: methods.map(() => []),
@@ -182,7 +228,12 @@ function attributeCounters(methods: OwnershipMethod[], fileCoverage: FileCoverag
 
   for (const statement of fileCoverage.statements) {
     const ownership = preciseCounterOwnership(methods, statement.span, undefined);
-    applyOwnership(attribution, ownership, (owner) => attribution.statements[owner]!.push(statement));
+    applyOwnership(attribution, ownership, (owner) => {
+      const counted = countedStatement(methods[owner]!, statement);
+      if (counted) {
+        attribution.statements[owner]!.push(counted);
+      }
+    });
   }
   for (const branch of fileCoverage.branches) {
     const ownership = preciseCounterOwnership(methods, branch.span, branch.kind);
@@ -190,6 +241,26 @@ function attributeCounters(methods: OwnershipMethod[], fileCoverage: FileCoverag
   }
   attributeUncertainCounters(methods, fileCoverage, attribution);
   return attribution;
+}
+
+/**
+ * V8-based converters give a line the count of the innermost range that covers all of it. When the last line of a
+ * multi-line function continues past the function's range, as in "};", it keeps the enclosing count instead. That line
+ * then counts with the function's own call count, or not at all when no range over the whole function is reported.
+ */
+function countedStatement(method: AttributedMethod, statement: StatementCoverageUnit): StatementCoverageUnit | null {
+  const closingLine = method.closingLine;
+  if (closingLine === undefined || !continuesPastRange(method.bodySpan, statement.span, closingLine.rangeEnd)) {
+    return statement;
+  }
+  return closingLine.callCount === null ? null : { span: statement.span, hits: closingLine.callCount };
+}
+
+function continuesPastRange(bodySpan: SourceSpan, span: SourceSpan, rangeEnd: SourcePosition): boolean {
+  if (span.startLine !== bodySpan.endLine || bodySpan.startLine === bodySpan.endLine) {
+    return false;
+  }
+  return comparePosition(span.endLine, span.endColumn, rangeEnd.line, rangeEnd.column) > 0;
 }
 
 function attributeUncertainCounters(

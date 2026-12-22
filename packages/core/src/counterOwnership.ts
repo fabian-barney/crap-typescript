@@ -14,6 +14,11 @@ export interface OwnershipMethod {
    * the body. Its part before the body is the declaration header.
    */
   wholeFunctionSpan?: SourceSpan;
+  /**
+   * The declaration header of a function in a V8-based report whose call count could not be identified. A V8 range
+   * starting there may be that call count, so it is contested; any other counter there is no evidence and is dropped.
+   */
+  unidentifiedHeader?: SourceSpan | undefined;
 }
 
 export type CounterOwnership =
@@ -34,6 +39,8 @@ interface Region {
 
 const DROPPED: CounterOwnership = { kind: "dropped" };
 const DEFAULT_ARGUMENT_BRANCH = "default-arg";
+/** The branch type v8-to-istanbul gives every V8 range, including the range of a whole function. */
+export const V8_RANGE_KIND = "branch";
 
 /**
  * Decides who owns a precisely located counter from its start position. The AST decides the owner; the Istanbul
@@ -53,6 +60,12 @@ export function preciseCounterOwnership(
   const structural = structuralOwner(methods, start);
   if (structural.kind === "parameter") {
     return DROPPED;
+  }
+  const unidentified = methodIndices(methods, (method) => isInUnidentifiedHeader(method, start));
+  if (unidentified.length > 0) {
+    return branchKind === V8_RANGE_KIND
+      ? { kind: "contested", candidates: [...unidentified, ...structuralMethods(structural)] }
+      : DROPPED;
   }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
   const istanbulCandidates = methodIndices(
@@ -104,6 +117,17 @@ function isEntryCounterOf(wholeFunctionSpan: SourceSpan, span: SourceSpan): bool
   const startsTogether =
     comparePosition(span.startLine, span.startColumn, wholeFunctionSpan.startLine, wholeFunctionSpan.startColumn) === 0;
   return startsTogether && spanContains(wholeFunctionSpan, span);
+}
+
+function isInUnidentifiedHeader(method: OwnershipMethod, start: SourcePosition): boolean {
+  return method.unidentifiedHeader !== undefined && spanContainsPosition(method.unidentifiedHeader, start);
+}
+
+function structuralMethods(structural: Exclude<StructuralOwner, { kind: "parameter" }>): number[] {
+  if (structural.kind === "method") {
+    return [structural.index];
+  }
+  return structural.kind === "unknown" ? structural.methods : [];
 }
 
 function structuralOwner(methods: OwnershipMethod[], start: SourcePosition): StructuralOwner {
