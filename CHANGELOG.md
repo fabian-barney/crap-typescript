@@ -34,10 +34,10 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   with the function's own call count instead. An uncalled function with statements counts with its zero `fnMap`
   call count, so one whose only line lies in its declaration header reports 0% instead of no coverage. Functions
   with statements that are defined in a function that never ran, or that are in a V8 report of a file no test
-  loaded, report 0% instead of `N/A`. Empty functions keep their structural 100%. A whole-function entry that
-  starts in a function's body, such as the synthesized constructor of a returned class expression, or that
-  starts before the function and ends after it, as an enclosing function's entry does, is never matched to that
-  function. A V8 report of a module where no function ran is still recognized as one (#254).
+  loaded, report 0% instead of `N/A`. The zero call count never applies to an empty function. A whole-function
+  entry that starts in a function's body, such as the synthesized constructor of a returned class expression, or
+  that starts before the function and ends after it, as an enclosing function's entry does, is never matched to
+  that function. A V8 report of a module where no function ran is still recognized as one (#254).
 
 ### Added
 
