@@ -26,11 +26,24 @@ export interface FnMapMatchingContext {
 type Matcher = () => FnMapMatch;
 
 export function matchFunctionCoverage(method: MethodDescriptor, context: FnMapMatchingContext): FnMapMatch {
+  const functions = context.functions.filter((entry) => !startsInBody(entry, method.bodySpan));
+  const candidates = { ...context, functions };
   return firstDefinedMatch([
-    () => matchByCandidateSpans(method.bodySpan, context),
-    () => matchByContainingSpan(method, context.functions),
-    () => matchByDeclaration(method, context.functions)
+    () => matchByCandidateSpans(method.bodySpan, candidates),
+    () => matchByContainingSpan(method, candidates.functions),
+    () => matchByDeclaration(method, candidates.functions)
   ]);
+}
+
+/**
+ * A whole-function span starts at the function's first token, before its body. One that starts at or after a method's
+ * body start describes a function nested in it, such as the synthesized constructor of a returned class expression.
+ */
+function startsInBody(entry: FunctionCoverageUnit, bodySpan: SourceSpan): boolean {
+  return (
+    entry.wholeFunction === true &&
+    comparePosition(entry.span.startLine, entry.span.startColumn, bodySpan.startLine, bodySpan.startColumn) >= 0
+  );
 }
 
 function firstDefinedMatch(matchers: Matcher[]): FnMapMatch {

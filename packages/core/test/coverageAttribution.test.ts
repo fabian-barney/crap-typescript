@@ -1106,6 +1106,181 @@ export class Api {
     ).toEqual([100]);
   });
 
+  it("never matches a whole-function entry that starts in the method's body", async () => {
+    const source = `type Ctor = new (...args: any[]) => object;
+
+export const Activatable = (Base: Ctor) =>
+  class Activatable extends Base {
+    active = false;
+  };
+`;
+    const methods = await parseSource(source);
+    const arrowSpan = methods[0]!.functionSpan!;
+    const classSpan = { startLine: 4, startColumn: 2, endLine: 6, endColumn: 3 };
+    expect(arrowSpan).toEqual({ startLine: 3, startColumn: 27, endLine: 6, endColumn: 3 });
+    expect(methods[0]!.bodySpan).toEqual(classSpan);
+
+    // Below ES2022 the class gets a synthesized constructor whose V8 entry spans exactly the arrow's body.
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "Activatable", span: arrowSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "Activatable", span: classSpan, spanSource: "loc", wholeFunction: true, hits: 0 }
+        ],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 0, 1]),
+        branches: [{ span: arrowSpan, hits: [1], kind: "branch" }]
+      })
+    ).toEqual([50]);
+  });
+
+  it("contests a V8 range in the header of a function with ambiguous fnMap entries", async () => {
+    const source = `const K = "k";
+const J = "j";
+export function nestedOneLine(flag: boolean) {
+  const o = { [K](x: number) { const p = { [J](y: number) { return y > 0 ? y : -y; } }; return flag ? p[J](x) : 0; } }; return o[K](2);
+}
+`;
+    const methods = await parseSource(source);
+    const outerSpan = { startLine: 3, startColumn: 0, endLine: 5, endColumn: 1 };
+    const oSpan = { startLine: 4, startColumn: 14, endLine: 4, endColumn: 116 };
+    const pSpan = { startLine: 4, startColumn: 43, endLine: 4, endColumn: 84 };
+    expect(methods.map((method) => method.displayName)).toEqual(["nestedOneLine", "o[K]", "o.p[J]"]);
+    expect(methods.map((method) => method.functionSpan)).toEqual([outerSpan, oSpan, pSpan]);
+
+    // p[J]'s entries are ambiguous, so its call count, which starts in its header, could also be o[K]'s counter.
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "nestedOneLine", span: outerSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "o", span: oSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "p", span: pSpan, spanSource: "loc", wholeFunction: true, hits: 1 }
+        ],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 1]),
+        branches: [
+          { span: outerSpan, hits: [1], kind: "branch" },
+          { span: oSpan, hits: [1], kind: "branch" },
+          { span: { startLine: 4, startColumn: 110, endLine: 4, endColumn: 113 }, hits: [0], kind: "branch" },
+          { span: pSpan, hits: [1], kind: "branch" },
+          { span: { startLine: 4, startColumn: 77, endLine: 4, endColumn: 81 }, hits: [0], kind: "branch" }
+        ]
+      })
+    ).toEqual([100, "counter_conflict", "fnmap_conflict"]);
+  });
+
+  describe("functions defined in a function that never ran", () => {
+    const source = `export function makeClient(base: string) {
+  const join = (path: string): string =>
+    path.startsWith("/") ? base + path : base;
+  return { join };
+}
+
+export function used(): number {
+  return 1;
+}
+`;
+    const makeClientSpan = { startLine: 1, startColumn: 0, endLine: 5, endColumn: 1 };
+    const usedSpan = { startLine: 7, startColumn: 0, endLine: 9, endColumn: 1 };
+    const report = (options: { makeClientRange?: number; usedRan: boolean }): FileCoverage => ({
+      functions: [
+        { name: "makeClient", span: makeClientSpan, spanSource: "loc", wholeFunction: true, hits: 0 },
+        { name: "used", span: usedSpan, spanSource: "loc", wholeFunction: true, hits: options.usedRan ? 1 : 0 }
+      ],
+      statements: v8LineStatements(source, [0, 0, 0, 0, 0, 1, ...(options.usedRan ? [1, 1, 1] : [0, 0, 0])]),
+      branches: [
+        ...(options.makeClientRange === undefined
+          ? []
+          : [{ span: makeClientSpan, hits: [options.makeClientRange], kind: "branch" }]),
+        ...(options.usedRan ? [{ span: usedSpan, hits: [1], kind: "branch" }] : [])
+      ]
+    });
+
+    it("take the zero call count when the file has no V8 range", async () => {
+      const methods = await parseSource(source);
+      expect(methods.map((method) => method.displayName)).toEqual(["makeClient", "join", "used"]);
+      expect(reasons(methods, report({ usedRan: false }))).toEqual([0, 0, 0]);
+    });
+
+    it("take the zero call count in a V8 report", async () => {
+      expect(reasons(await parseSource(source), report({ usedRan: true }))).toEqual([0, 0, 100]);
+    });
+
+    it("take it from an enclosing V8 range without hits", async () => {
+      expect(reasons(await parseSource(source), report({ makeClientRange: 0, usedRan: true }))).toEqual([0, 0, 100]);
+    });
+
+    it("keep a call count of their own", async () => {
+      const joinSpan = { startLine: 2, startColumn: 15, endLine: 3, endColumn: 45 };
+      const coverage = report({ usedRan: true });
+      const withOwnCount: FileCoverage = {
+        ...coverage,
+        functions: [
+          ...coverage.functions,
+          { name: "join", span: joinSpan, spanSource: "loc", wholeFunction: true, hits: 2 }
+        ],
+        branches: [...coverage.branches, { span: joinSpan, hits: [2], kind: "branch" }]
+      };
+      const methods = await parseSource(source);
+      expect(methods[1]!.functionSpan).toEqual(joinSpan);
+      expect(reasons(methods, withOwnCount)).toEqual([0, 100, 100]);
+    });
+  });
+
+  describe("a V8 report in which nothing ran", () => {
+    const source = `export const fee = (amount: number): number =>
+  amount > 50 ? 10 : 5;
+
+export class Pricing {
+  constructor(private readonly base: number) {}
+
+  total(): number { return this.base > 0 ? this.base : 0; }
+}
+`;
+    const fileSpan = { startLine: 1, startColumn: 0, endLine: 8, endColumn: 1 };
+    // Jest and c8 write this for a file no test loaded: one synthetic range over the whole file.
+    const emptyReport = (lineHits: number[], kind?: string): FileCoverage => ({
+      functions: [{ name: "(empty-report)", span: fileSpan, spanSource: "loc", wholeFunction: true, hits: 0 }],
+      statements: v8LineStatements(source, lineHits),
+      branches: [{ span: fileSpan, hits: [0], ...(kind === undefined ? {} : { kind }) }]
+    });
+
+    it("scores every function with statements at 0%", async () => {
+      const methods = await parseSource(source);
+      expect(methods.map((method) => method.displayName)).toEqual(["fee", "Pricing.constructor", "Pricing.total"]);
+      expect(reasons(methods, emptyReport([0, 0, 0, 0, 0, 0, 0, 0], "branch"))).toEqual([0, 100, 0]);
+    });
+
+    it("keeps the general rules when a function entry has hits", async () => {
+      const coverage = emptyReport([0, 0, 0, 0, 0, 0, 0, 0], "branch");
+      const withHits = { ...coverage, functions: [{ ...coverage.functions[0]!, hits: 1 }] };
+      expect(reasons(await parseSource(source), withHits)).toEqual(["counter_conflict", 100, "counter_conflict"]);
+    });
+
+    it("keeps every function N/A when a counter has no usable location", async () => {
+      const coverage = emptyReport([0, 0, 0, 0, 0, 0, 0, 0], "branch");
+      const unlocatable = { ...coverage, uncertainCounters: [{ type: "statement" as const, lines: null, hits: 0 }] };
+      expect(reasons(await parseSource(source), unlocatable)).toEqual([
+        "counter_conflict",
+        "counter_conflict",
+        "counter_conflict"
+      ]);
+    });
+
+    it("keeps the general rules once any counter has hits", async () => {
+      expect(reasons(await parseSource(source), emptyReport([0, 0, 0, 1, 0, 0, 0, 0], "branch"))).toEqual([
+        "counter_conflict",
+        100,
+        "counter_conflict"
+      ]);
+    });
+
+    it("keeps the general rules outside V8 reports", async () => {
+      // An Istanbul report can lack the counters of a function that ran, for one under an ignore hint.
+      const results = reasons(await parseSource(source), emptyReport([0, 0, 0, 0, 0, 0, 0, 0]));
+      expect(results).not.toEqual([0, 100, 0]);
+      expect(results[0]).toBe("counter_conflict");
+    });
+  });
+
   it("reports N/A for a function without a call count and without any counter of its own", async () => {
     const source = `const KEY = "k";
 

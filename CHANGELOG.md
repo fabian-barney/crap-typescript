@@ -33,7 +33,10 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   their own counters. A closing line such as `};` that V8 counts for the enclosing range counts with the
   function's own call count instead. An uncalled function with statements counts with its zero `fnMap` call
   count, so one whose only line lies in its declaration header reports 0% instead of no coverage; the zero
-  call count never applies to an empty function (#254).
+  call count never applies to an empty function. Functions defined in a function that never ran, and every
+  function in a V8 report of a file no test loaded, report 0% instead of `N/A`. A whole-function entry that
+  starts in a function's body, such as the synthesized constructor of a returned class expression, is never
+  matched to that function (#254).
 
 ### Added
 

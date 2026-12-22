@@ -8,6 +8,7 @@ import {
   comparePosition,
   lineRangeContainsLine,
   lineRangesOverlap,
+  spanContains,
   spanContainsPosition,
   spanStart,
   spansEqual,
@@ -25,13 +26,21 @@ import type { MethodCoverage } from "./coverageNormalization.js";
 
 /** A method prepared for counter ownership, plus what its coverage needs to know about its V8 call count. */
 interface AttributedMethod extends OwnershipMethod {
-  /** A V8 report without an fnMap entry or an identifiable call-count range for this function. */
+  /** Neither an fnMap entry nor an identifiable call-count range for this function. */
+  callCountMissing: boolean;
+  /**
+   * A V8 report without an fnMap entry or an identifiable call-count range for this function, or with ambiguous fnMap
+   * entries: its call count may be any V8 range in its declaration header.
+   */
   callCountUnknown: boolean;
+  /** Known not to have run: its own call count is 0, or it is defined in the body of a function that never ran. */
+  uncalled: boolean;
   /** In a V8 report, how to count the function's last line when that line continues past its range. */
   closingLine?: ClosingLine | undefined;
   /**
-   * The call count of an uncalled function, which v8-to-istanbul lists only in fnMap (`f` is 0) and not as a range:
-   * it counts as the function's call-count range with no hits. It never applies to a function without statements.
+   * The call count of an uncalled function without a range of its own: v8-to-istanbul lists an uncalled function only
+   * in fnMap (`f` is 0), and a function nested in it not at all. It counts as the function's call-count range with no
+   * hits, and never applies to a function without statements.
    */
   zeroCallCount?: BranchCoverageUnit | undefined;
 }
@@ -58,10 +67,15 @@ export function coverageForMethods(
     return methods.map((method) => unavailableMethodCoverage(method, fileUnknownReason));
   }
 
-  const matches = matchMethods(methods, fileCoverage);
   const v8Report = isV8Report(fileCoverage);
-  const attributedMethods = methods.map((method, index) =>
-    toAttributedMethod(method, matches[index], fileCoverage.branches, v8Report)
+  if (v8Report && nothingRan(fileCoverage)) {
+    return methods.map((method) => computeMethodCoverage(method, [], zeroCallCountFor(method)));
+  }
+
+  const matches = matchMethods(methods, fileCoverage);
+  const attributedMethods = withInheritedCallCounts(
+    methods,
+    methods.map((method, index) => toAttributedMethod(method, matches[index], fileCoverage.branches, v8Report))
   );
   const attribution = attributeCounters(attributedMethods, fileCoverage);
   return methods.map((method, index) =>
@@ -72,6 +86,45 @@ export function coverageForMethods(
 /** Only v8-to-istanbul writes `branch` ranges. */
 function isV8Report(fileCoverage: FileCoverage): boolean {
   return fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND);
+}
+
+/**
+ * In a V8 report, a function that ran always has a call count with hits. When no counter in the file has any, as in the
+ * report Jest and c8 write for a file no test loaded, no function in it ran.
+ */
+function nothingRan(fileCoverage: FileCoverage): boolean {
+  const counters = [...fileCoverage.statements, ...fileCoverage.branches, ...(fileCoverage.uncertainCounters ?? [])];
+  return (
+    !hasUnlocatableCounters(fileCoverage) &&
+    counters.every((counter) => hitsOf(counter).every((hits) => hits === 0)) &&
+    fileCoverage.functions.every((entry) => !entry.hits)
+  );
+}
+
+function hitsOf(counter: { hits: number | number[] }): number[] {
+  return typeof counter.hits === "number" ? [counter.hits] : counter.hits;
+}
+
+/** The zero call count of a function that never ran, for a function with statements; an empty one stays covered. */
+function zeroCallCountFor(method: MethodDescriptor): BranchCoverageUnit[] {
+  return method.expectsStatementCoverage
+    ? [{ span: method.functionSpan ?? method.bodySpan, hits: [0], kind: V8_RANGE_KIND }]
+    : [];
+}
+
+/**
+ * A function defined in the body of a function that never ran never ran either. Without a call count of its own, it
+ * takes that zero call count.
+ */
+function withInheritedCallCounts(methods: MethodDescriptor[], attributed: AttributedMethod[]): AttributedMethod[] {
+  const uncalledBodies = methods.filter((_, index) => attributed[index]!.uncalled).map((method) => method.bodySpan);
+  return attributed.map((attributedMethod, index) => {
+    const method = methods[index]!;
+    const nestedInUncalled = uncalledBodies.some((body) => spanContains(body, method.functionSpan ?? method.bodySpan));
+    return attributedMethod.callCountMissing && nestedInUncalled
+      ? { ...attributedMethod, uncalled: true, zeroCallCount: zeroCallCountFor(method)[0] }
+      : attributedMethod;
+  });
 }
 
 /** True when the report holds a counter without any usable location, which makes every attribution in the file unsafe. */
@@ -107,7 +160,10 @@ function toAttributedMethod(
   };
 }
 
-type V8Attributes = Pick<AttributedMethod, "callCountUnknown" | "unidentifiedHeader" | "closingLine" | "zeroCallCount">;
+type V8Attributes = Pick<
+  AttributedMethod,
+  "callCountMissing" | "callCountUnknown" | "uncalled" | "unidentifiedHeader" | "closingLine" | "zeroCallCount"
+>;
 
 /** What a V8-based report tells about a function beyond its spans: its call count and how to read its closing line. */
 function v8Attributes(
@@ -117,13 +173,16 @@ function v8Attributes(
   branches: BranchCoverageUnit[],
   v8Report: boolean
 ): V8Attributes {
-  const callCountUnknown = v8Report && match === undefined && wholeFunctionSpan === null;
+  const callCountMissing = match === undefined && wholeFunctionSpan === null;
+  const callCountUnknown = v8Report && (callCountMissing || match === null);
   const ownRange = ownV8Range(method.functionSpan, wholeFunctionSpan);
+  const ownHits = ownRange ? rangeHits(branches, ownRange) : null;
   return {
+    callCountMissing,
     callCountUnknown,
     unidentifiedHeader: callCountUnknown ? ownDeclarationHeader(method) : undefined,
-    closingLine: closingLineOf(method.functionSpan, ownRange, branches, v8Report),
-    zeroCallCount: method.expectsStatementCoverage ? zeroCallCountOf(match, ownRange, branches) : undefined
+    closingLine: closingLineOf(method.functionSpan, ownRange, ownHits, v8Report),
+    ...ownCallCountAttributes(method, match, ownRange, ownHits)
   };
 }
 
@@ -136,15 +195,17 @@ function ownV8Range(functionSpan: SourceSpan | undefined, wholeFunctionSpan: Sou
   return reachesLastLine ? wholeFunctionSpan : null;
 }
 
-function zeroCallCountOf(
+/** A function with its own V8 range ran as often as that range says; without one, its fnMap call count tells. */
+function ownCallCountAttributes(
+  method: MethodDescriptor,
   match: FnMapMatch,
   ownRange: SourceSpan | null,
-  branches: BranchCoverageUnit[]
-): BranchCoverageUnit | undefined {
-  if (!ownRange || match?.hits !== 0 || rangeHits(branches, ownRange) !== null) {
-    return undefined;
+  ownHits: number | null
+): Pick<AttributedMethod, "uncalled" | "zeroCallCount"> {
+  if (!ownRange || ownHits !== null) {
+    return { uncalled: ownHits === 0 };
   }
-  return { span: ownRange, hits: [0], kind: V8_RANGE_KIND };
+  return match?.hits === 0 ? { uncalled: true, zeroCallCount: zeroCallCountFor(method)[0] } : { uncalled: false };
 }
 
 function ownDeclarationHeader(method: MethodDescriptor): SourceSpan | undefined {
@@ -156,11 +217,11 @@ function ownDeclarationHeader(method: MethodDescriptor): SourceSpan | undefined 
 function closingLineOf(
   functionSpan: SourceSpan | undefined,
   ownRange: SourceSpan | null,
-  branches: BranchCoverageUnit[],
+  ownHits: number | null,
   v8Report: boolean
 ): ClosingLine | undefined {
   if (ownRange) {
-    return { rangeEnd: spanEnd(ownRange), callCount: rangeHits(branches, ownRange) };
+    return { rangeEnd: spanEnd(ownRange), callCount: ownHits };
   }
   return v8Report && functionSpan ? { rangeEnd: spanEnd(functionSpan), callCount: null } : undefined;
 }
