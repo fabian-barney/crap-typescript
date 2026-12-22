@@ -23,6 +23,24 @@ This matrix records which coverage-attribution shapes are verified by golden fix
 | Class methods and object literal methods | `tests/fixtures/compatibility-matrix/object-and-class-methods` | Verifies both class and object-container naming and attribution. |
 | Expression-bodied arrows and declaration-only bodies | `tests/fixtures/compatibility-matrix/expression-and-declarations` | Verifies executable expression bodies and structural `N/A` for declaration-only bodies. |
 | Source-location drift within function bounds | `tests/fixtures/compatibility-matrix/source-location-drift` | Verifies attribution when line/column data is imprecise but still unambiguously inside the function body. |
+| #250 layout A: reported end one column past the body | `tests/fixtures/compatibility-matrix/issue-250-trailing-space` | A one-line property arrow whose body holds a nested callback; the matching `fnMap` entry starts at the body start, so coverage and CRAP are numeric. |
+| #250 layout B: unknown end column | `tests/fixtures/compatibility-matrix/issue-250-null-end` | The same shape with a `null` end column on its own line; numeric coverage and CRAP. |
+| Block-bodied nested callback on one line | `tests/fixtures/compatibility-matrix/issue-250-block-callback` | The nested callback's statement stays with the enclosing analyzed function. |
+| Ambiguous `fnMap` data on a parent with a child | `tests/fixtures/compatibility-matrix/nested-conflict-parent` | The parent reports `N/A` with a warning; the child is still measured. |
+| Ambiguous `fnMap` data on a child with a grandchild | `tests/fixtures/compatibility-matrix/nested-conflict-child` | The child reports `N/A`; its counters are not passed to the parent; the grandchild is measured. |
+| Conflicted child inside a covered parent | `tests/fixtures/compatibility-matrix/parent-leak` | The parent stays at 100% instead of absorbing the child's uncovered counters (33.3% before). |
+| Start drift to the left of a body | `tests/fixtures/compatibility-matrix/leftward-start-drift` | A child span that claims a parent conditional makes both functions report `N/A` (`counter_conflict`). |
+| Default value in a nested callback's parameters | `tests/fixtures/compatibility-matrix/nested-default-parameter` | The unused default is excluded; the parent keeps CRAP 6.0 and passes the default threshold. |
+| Unknown start column | `tests/fixtures/compatibility-matrix/null-start-column` | A statement known only by its line shares the line with another statement: `N/A` (`counter_conflict`). |
+| Line-only branch shared by a parent and a child | `tests/fixtures/compatibility-matrix/line-only-branch-shared` | Both functions report `N/A` (`counter_conflict`). |
+| Colliding line-only branches | `tests/fixtures/compatibility-matrix/colliding-line-only-branches` | Two line-only branches on one line are never merged into one: `N/A` (`counter_conflict`). |
+| Non-ASCII text, emoji, comments, and multi-line expressions | `tests/fixtures/compatibility-matrix/positions-unicode` | Columns are UTF-16 code units, so each emoji counts as two columns. |
+| TSX components with nested callbacks | `tests/fixtures/compatibility-matrix/tsx-nested-callbacks` | Includes a one-line component with an unknown end column and a nested callback. |
+| Complex one-line arrow with a nested callback | `tests/fixtures/compatibility-matrix/gate-false-negative` | Measured and gated (CRAP 20) instead of being skipped as `N/A`. |
+| Inner function whose unknown end reaches past its parent | `tests/fixtures/compatibility-matrix/inner-null-end-past-parent` | The inner function reports `N/A`; the parent keeps only its own counters. |
+| Neighbours on one line with an unknown end column | `tests/fixtures/compatibility-matrix/neighbors-null-end` | The unknown end is cut off at the body end, so a later statement stays with its own function. |
+
+Cases added with #254 also pin hand-computed CRAP scores and unknown reasons in `matrix.json`, and every single-file case must give the same results through `analyzeProject` and through the public `parseFileMethods`, `parseCoverageReport`, and `coverageForMethods` helpers. A score is numeric only when attribution is reliable; otherwise the function reports `N/A` with `fnmap_conflict` or `counter_conflict` and a warning. The line-ending test rewrites several fixtures with LF and with CRLF and expects identical results.
 
 ## Unsupported
 

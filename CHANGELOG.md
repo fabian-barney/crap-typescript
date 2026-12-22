@@ -6,6 +6,29 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+### Fixed
+
+- Attribute coverage to one-line functions whose Istanbul span ends past the body, through trailing
+  whitespace or an unknown end column, while a nested callback shares the line; they were reported as
+  `N/A` (#250, #254).
+- Stop passing the counters of a function with ambiguous `fnMap` data to its enclosing function, which
+  could lower the parent's coverage and raise its CRAP score (#254).
+
+### Changed
+
+- Report `N/A` with a warning instead of a possibly wrong score when the TypeScript AST and the Istanbul
+  function spans disagree about a counter, including function spans that start before their body (#254).
+- Exclude counters in the parameter lists of nested functions, such as unused default values, from the
+  enclosing function (#254).
+- Keep counters with unknown or invalid columns instead of dropping or merging them; they are attributed
+  by line only when that is unambiguous (#254).
+- Select the canonical entry of duplicate `fnMap` entries independently of report order (#254).
+
+### Added
+
+- Add the `counter_conflict` coverage-unknown reason and the optional
+  `MethodDescriptor.nestedParameterSpans` field, which `parseFileMethods` fills (#254).
+
 ## [2.0.2] - 2026-11-15
 
 ### Changed
