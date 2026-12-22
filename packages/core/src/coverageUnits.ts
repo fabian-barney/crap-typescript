@@ -32,6 +32,8 @@ export interface FunctionCoverageUnit {
    * this way, from its first token to its end, instead of only its body.
    */
   wholeFunction?: true;
+  /** The function's call count from `f`, when the report gives a finite one and merged variants agree on it. */
+  hits?: number;
 }
 
 /**

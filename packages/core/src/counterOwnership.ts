@@ -61,11 +61,9 @@ export function preciseCounterOwnership(
   if (structural.kind === "parameter") {
     return DROPPED;
   }
-  const unidentified = methodIndices(methods, (method) => isInUnidentifiedHeader(method, start));
-  if (unidentified.length > 0) {
-    return branchKind === V8_RANGE_KIND
-      ? { kind: "contested", candidates: [...unidentified, ...structuralMethods(structural)] }
-      : DROPPED;
+  const headerClaim = unidentifiedHeaderClaim(methods, span, branchKind, structural);
+  if (headerClaim !== null) {
+    return headerClaim;
   }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
   const istanbulCandidates = methodIndices(
@@ -119,8 +117,50 @@ function isEntryCounterOf(wholeFunctionSpan: SourceSpan, span: SourceSpan): bool
   return startsTogether && spanContains(wholeFunctionSpan, span);
 }
 
+/**
+ * The call count of a function whose count could not be identified may start anywhere in its declaration header. Only
+ * a V8 range that reaches the body can be that call count, so it is contested; other counters there, such as the line
+ * counters of a wrapped header, are dropped. A decorator argument runs when the class is defined: its ranges and any
+ * function defined in it are left to the normal rules.
+ */
+function unidentifiedHeaderClaim(
+  methods: OwnershipMethod[],
+  span: SourceSpan,
+  branchKind: string | undefined,
+  structural: Exclude<StructuralOwner, { kind: "parameter" }>
+): CounterOwnership | null {
+  const start = spanStart(span);
+  const claimants = methodIndices(
+    methods,
+    (method) => isInUnidentifiedHeader(method, start) && !ownsNestedFunction(methods, method, structural)
+  );
+  if (claimants.length === 0) {
+    return null;
+  }
+  if (branchKind !== V8_RANGE_KIND) {
+    return DROPPED;
+  }
+  const callCountClaimants = claimants.filter((index) => reachesBody(span, methods[index]!.bodySpan));
+  return callCountClaimants.length > 0
+    ? { kind: "contested", candidates: [...callCountClaimants, ...structuralMethods(structural)] }
+    : null;
+}
+
 function isInUnidentifiedHeader(method: OwnershipMethod, start: SourcePosition): boolean {
   return method.unidentifiedHeader !== undefined && spanContainsPosition(method.unidentifiedHeader, start);
+}
+
+/** True when the counter belongs to a function defined inside this method's header, in a decorator argument say. */
+function ownsNestedFunction(
+  methods: OwnershipMethod[],
+  method: OwnershipMethod,
+  structural: Exclude<StructuralOwner, { kind: "parameter" }>
+): boolean {
+  return structural.kind === "method" && spanContains(method.unidentifiedHeader!, methods[structural.index]!.bodySpan);
+}
+
+function reachesBody(span: SourceSpan, bodySpan: SourceSpan): boolean {
+  return comparePosition(span.endLine, span.endColumn, bodySpan.startLine, bodySpan.startColumn) > 0;
 }
 
 function structuralMethods(structural: Exclude<StructuralOwner, { kind: "parameter" }>): number[] {

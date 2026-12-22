@@ -157,7 +157,7 @@ function parseCoverageEntry(
     coverage: {
       statements: statements.precise,
       branches: branches.precise,
-      functions: parseFunctions(entryValue.fnMap),
+      functions: parseFunctions(entryValue.fnMap, entryValue.f),
       uncertainCounters: [...statements.uncertain, ...branches.uncertain]
     }
   };
@@ -177,14 +177,15 @@ function mergeCoverageEntry(
   });
 }
 
-function parseFunctions(fnMapValue: unknown): FunctionCoverageUnit[] {
+function parseFunctions(fnMapValue: unknown, hitsValue: unknown): FunctionCoverageUnit[] {
   if (!isRecord(fnMapValue)) {
     return [];
   }
 
+  const hitsByKey = isRecord(hitsValue) ? hitsValue : {};
   const functions: FunctionCoverageUnit[] = [];
-  for (const entryValue of Object.values(fnMapValue)) {
-    const entry = resolveFunctionEntry(entryValue);
+  for (const [key, entryValue] of Object.entries(fnMapValue)) {
+    const entry = resolveFunctionEntry(entryValue, parseCallCount(hitsByKey[key]));
     if (entry) {
       functions.push(entry);
     }
@@ -385,7 +386,7 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function resolveFunctionEntry(entryValue: unknown): FunctionCoverageUnit | null {
+function resolveFunctionEntry(entryValue: unknown, hits: number | null): FunctionCoverageUnit | null {
   if (!isRecord(entryValue)) {
     return null;
   }
@@ -394,12 +395,13 @@ function resolveFunctionEntry(entryValue: unknown): FunctionCoverageUnit | null 
   if (!resolved) {
     return null;
   }
-  return createFunctionCoverageUnit(entryValue, resolved);
+  return createFunctionCoverageUnit(entryValue, resolved, hits);
 }
 
 function createFunctionCoverageUnit(
   entryValue: JsonRecord,
-  resolved: { span: SourceSpan; source: FunctionSpanSource }
+  resolved: { span: SourceSpan; source: FunctionSpanSource },
+  hits: number | null
 ): FunctionCoverageUnit {
   const declarationStart = resolveDeclarationStart(entryValue);
   const name = typeof entryValue.name === "string" ? entryValue.name : undefined;
@@ -408,8 +410,14 @@ function createFunctionCoverageUnit(
     spanSource: resolved.source,
     ...(name ? { name } : {}),
     ...(declarationStart ? { declarationStart } : {}),
-    ...(describesWholeFunction(entryValue, resolved) ? { wholeFunction: true as const } : {})
+    ...(describesWholeFunction(entryValue, resolved) ? { wholeFunction: true as const } : {}),
+    ...(hits === null ? {} : { hits })
   };
+}
+
+function parseCallCount(value: unknown): number | null {
+  const hits = parseFiniteNumber(value);
+  return hits !== null && hits >= 0 ? hits : null;
 }
 
 /** V8-based converters report the same precise span as `decl` and `loc`: the whole function, not only its body. */
@@ -468,7 +476,17 @@ function functionIdentityKey(entry: FunctionCoverageUnit): string {
 function selectCanonicalFunctionEntry(entries: FunctionCoverageUnit[]): FunctionCoverageUnit {
   // A total order makes the choice independent of the order of the report entries.
   const canonical = [...entries].sort(compareFunctionSpecificity)[0]!;
-  return withCanonicalName(withConsistentShape(canonical, entries), entries);
+  return withCanonicalName(withConsistentHits(withConsistentShape(canonical, entries), entries), entries);
+}
+
+/** A call count is kept only when every merged variant reports the same one. */
+function withConsistentHits(canonical: FunctionCoverageUnit, group: FunctionCoverageUnit[]): FunctionCoverageUnit {
+  if (group.every((entry) => entry.hits === canonical.hits)) {
+    return canonical;
+  }
+  const copy = { ...canonical };
+  delete copy.hits;
+  return copy;
 }
 
 /** A whole-function span is trusted only when every merged variant reports that same span. */

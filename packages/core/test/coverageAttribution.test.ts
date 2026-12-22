@@ -404,6 +404,26 @@ describe("coverage report parsing", () => {
     expect(mixed[0]!.functions.map((fn) => fn.wholeFunction)).toEqual([undefined]);
   });
 
+  it("reads a function's call count and keeps it only when merged variants agree on it", async () => {
+    const whole = { start: { line: 1, column: 0 }, end: { line: 6, column: 1 } };
+    const entry = (hits: unknown) => ({
+      path: "src/sample.ts",
+      statementMap: {},
+      s: {},
+      branchMap: {},
+      b: {},
+      fnMap: { "0": { name: "fn", decl: whole, loc: whole } },
+      f: { "0": hits }
+    });
+    const agreeing = await parseReport({ "src/sample.ts": entry(0), "./src/sample.ts": entry(0) });
+    const disagreeing = await parseReport({ "src/sample.ts": entry(0), "./src/sample.ts": entry(3) });
+    const invalid = await parseReport({ "src/sample.ts": entry(-1) });
+
+    expect(agreeing[0]!.functions.map((fn) => fn.hits)).toEqual([0]);
+    expect(disagreeing[0]!.functions.map((fn) => fn.hits)).toEqual([undefined]);
+    expect(invalid[0]!.functions.map((fn) => fn.hits)).toEqual([undefined]);
+  });
+
   it("reads columns -1 and -2, the LF or CRLF line break before a line, as the start of that line", async () => {
     const [fileCoverage] = await parseReport({
       "src/sample.ts": {
@@ -970,6 +990,125 @@ export class Deco {
     // A range in its header that cannot be its call count is still contested, even outside any analyzed function.
     expect(
       reasons(methods, report([{ span: { startLine: 6, startColumn: 2, endLine: 11, endColumn: 0 }, hits: [1], kind: "branch" }]))
+    ).toEqual([100, "counter_conflict"]);
+  });
+
+  it("leaves the ranges of a decorator argument out of an unidentified header's claim", async () => {
+    const source = `const FAST = false;
+const RENDER = "render";
+
+export class Report {
+  count(): number {
+    return 1;
+  }
+
+  @throttle(FAST ? 10 : 1000)
+  [RENDER](width: number): string {
+    return width > 80 ? "wide" : "narrow";
+  }
+}
+`;
+    const methods = await parseSource(source);
+    const countSpan = { startLine: 5, startColumn: 2, endLine: 7, endColumn: 3 };
+    expect(methods.map((method) => method.displayName)).toEqual(["Report.count", "Report[RENDER]"]);
+
+    // The untaken "10" of the decorator argument ends before the body, so it cannot be the call count.
+    expect(
+      reasons(methods, {
+        functions: [{ name: "count", span: countSpan, spanSource: "loc", wholeFunction: true }],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1]),
+        branches: [
+          { span: countSpan, hits: [1], kind: "branch" },
+          { span: { startLine: 9, startColumn: 19, endLine: 9, endColumn: 21 }, hits: [0], kind: "branch" }
+        ]
+      })
+    ).toEqual([100, 0]);
+  });
+
+  it("leaves the counters of a function defined in a decorator argument to that function", async () => {
+    const source = `const LIST = "list";
+
+export class Api {
+  count(): number {
+    return 1;
+  }
+
+  @route({
+    guard: (user: string): boolean => {
+      const named = user.length > 0;
+      return named;
+    },
+  })
+  [LIST](limit: number): number {
+    return limit;
+  }
+}
+`;
+    const methods = await parseSource(source);
+    const countSpan = { startLine: 4, startColumn: 2, endLine: 6, endColumn: 3 };
+    const guardSpan = { startLine: 9, startColumn: 11, endLine: 12, endColumn: 5 };
+    expect(methods.map((method) => method.displayName)).toEqual(["Api.count", "Api[LIST]", "Api.guard"]);
+    expect(methods[2]!.functionSpan).toEqual(guardSpan);
+
+    expect(
+      reasons(methods, {
+        functions: [
+          { name: "count", span: countSpan, spanSource: "loc", wholeFunction: true },
+          { name: "guard", span: guardSpan, spanSource: "loc", wholeFunction: true }
+        ],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1]),
+        branches: [
+          { span: countSpan, hits: [1], kind: "branch" },
+          { span: guardSpan, hits: [1], kind: "branch" }
+        ]
+      })
+    ).toEqual([100, 0, 66.66666666666666]);
+  });
+
+  it("scores an uncalled function whose only line counter lies in its header by its zero call count", async () => {
+    const source = `export const fee = (amount: number, express: boolean): number =>
+  express ? (amount > 50 ? 10 : 5) : 0;
+`;
+    const methods = await parseSource(source);
+    const feeSpan = methods[0]!.functionSpan!;
+    expect(feeSpan).toEqual({ startLine: 1, startColumn: 19, endLine: 2, endColumn: 38 });
+    const report = (hits: number | undefined, rangeHits?: number): FileCoverage => ({
+      functions: [
+        { name: "fee", span: feeSpan, spanSource: "loc", wholeFunction: true, ...(hits === undefined ? {} : { hits }) }
+      ],
+      statements: v8LineStatements(source, [1, 1]),
+      branches: rangeHits === undefined ? [] : [{ span: feeSpan, hits: [rangeHits], kind: "branch" }]
+    });
+
+    // v8-to-istanbul lists an uncalled function only in fnMap, with f = 0.
+    expect(reasons(methods, report(0))).toEqual([0]);
+    expect(reasons(methods, report(undefined))).toEqual(["statement_unattributed"]);
+    // A function with its own range is never given a second call count.
+    expect(reasons(methods, report(0, 2))).toEqual([100]);
+  });
+
+  it("reports N/A for a function without a call count and without any counter of its own", async () => {
+    const source = `const KEY = "k";
+
+export class Rates {
+  count(): number {
+    return 1;
+  }
+
+  [KEY] = (amount: number): number =>
+    amount > 0 ? amount : 0;
+}
+`;
+    const methods = await parseSource(source);
+    const countSpan = { startLine: 4, startColumn: 2, endLine: 6, endColumn: 3 };
+    expect(methods.map((method) => method.displayName)).toEqual(["Rates.count", "Rates[KEY]"]);
+
+    expect(
+      reasons(methods, {
+        functions: [{ name: "count", span: countSpan, spanSource: "loc", wholeFunction: true }],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+        branches: [{ span: countSpan, hits: [1], kind: "branch" }]
+      })
     ).toEqual([100, "counter_conflict"]);
   });
 

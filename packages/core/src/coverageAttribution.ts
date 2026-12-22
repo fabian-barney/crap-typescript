@@ -29,6 +29,11 @@ interface AttributedMethod extends OwnershipMethod {
   callCountUnknown: boolean;
   /** In a V8 report, how to count the function's last line when that line continues past its range. */
   closingLine?: ClosingLine | undefined;
+  /**
+   * The call count of an uncalled function, which v8-to-istanbul lists only in fnMap (`f` is 0) and not as a range:
+   * it counts as the function's call-count range with no hits.
+   */
+  zeroCallCount?: BranchCoverageUnit | undefined;
 }
 
 interface ClosingLine {
@@ -102,7 +107,7 @@ function toAttributedMethod(
   };
 }
 
-type V8Attributes = Pick<AttributedMethod, "callCountUnknown" | "unidentifiedHeader" | "closingLine">;
+type V8Attributes = Pick<AttributedMethod, "callCountUnknown" | "unidentifiedHeader" | "closingLine" | "zeroCallCount">;
 
 /** What a V8-based report tells about a function beyond its spans: its call count and how to read its closing line. */
 function v8Attributes(
@@ -113,11 +118,33 @@ function v8Attributes(
   v8Report: boolean
 ): V8Attributes {
   const callCountUnknown = v8Report && match === undefined && wholeFunctionSpan === null;
+  const ownRange = ownV8Range(method.functionSpan, wholeFunctionSpan);
   return {
     callCountUnknown,
     unidentifiedHeader: callCountUnknown ? ownDeclarationHeader(method) : undefined,
-    closingLine: closingLineOf(method.functionSpan, wholeFunctionSpan, branches, v8Report)
+    closingLine: closingLineOf(method.functionSpan, ownRange, branches, v8Report),
+    zeroCallCount: zeroCallCountOf(match, ownRange, branches)
   };
+}
+
+/**
+ * A whole-function span that reaches the function's last line is V8's own range for it, even in a file where nothing
+ * ran. Babel writes `decl == loc` only for tiny synthetic entries, which never reach that far.
+ */
+function ownV8Range(functionSpan: SourceSpan | undefined, wholeFunctionSpan: SourceSpan | null): SourceSpan | null {
+  const reachesLastLine = functionSpan && wholeFunctionSpan && endsOnLastLine(wholeFunctionSpan, functionSpan);
+  return reachesLastLine ? wholeFunctionSpan : null;
+}
+
+function zeroCallCountOf(
+  match: FnMapMatch,
+  ownRange: SourceSpan | null,
+  branches: BranchCoverageUnit[]
+): BranchCoverageUnit | undefined {
+  if (!ownRange || match?.hits !== 0 || rangeHits(branches, ownRange) !== null) {
+    return undefined;
+  }
+  return { span: ownRange, hits: [0], kind: V8_RANGE_KIND };
 }
 
 function ownDeclarationHeader(method: MethodDescriptor): SourceSpan | undefined {
@@ -125,23 +152,17 @@ function ownDeclarationHeader(method: MethodDescriptor): SourceSpan | undefined 
   return functionSpan ? declarationHeader(method, functionSpan) : undefined;
 }
 
-/**
- * A whole-function span that reaches the function's last line is V8's own range for it, even in a file where nothing
- * ran; any other function in a V8 report is measured against its own end, with an unknown call count.
- */
+/** Any function in a V8 report without its own range is measured against its own end, with an unknown call count. */
 function closingLineOf(
   functionSpan: SourceSpan | undefined,
-  wholeFunctionSpan: SourceSpan | null,
+  ownRange: SourceSpan | null,
   branches: BranchCoverageUnit[],
   v8Report: boolean
 ): ClosingLine | undefined {
-  if (!functionSpan) {
-    return undefined;
+  if (ownRange) {
+    return { rangeEnd: spanEnd(ownRange), callCount: rangeHits(branches, ownRange) };
   }
-  if (wholeFunctionSpan && endsOnLastLine(wholeFunctionSpan, functionSpan)) {
-    return { rangeEnd: spanEnd(wholeFunctionSpan), callCount: rangeHits(branches, wholeFunctionSpan) };
-  }
-  return v8Report ? { rangeEnd: spanEnd(functionSpan), callCount: null } : undefined;
+  return v8Report && functionSpan ? { rangeEnd: spanEnd(functionSpan), callCount: null } : undefined;
 }
 
 function spanEnd(span: SourceSpan): SourcePosition {
@@ -346,14 +367,32 @@ function methodCoverage(
     return unavailableMethodCoverage(method, "fnmap_conflict");
   }
   const statements = attribution.statements[index]!;
-  const branches = attribution.branches[index]!;
-  if (attribution.conflicted[index] || (attributedMethod.callCountUnknown && ran(statements, branches))) {
+  const zeroCallCount = attributedMethod.zeroCallCount;
+  const branches = zeroCallCount ? [...attribution.branches[index]!, zeroCallCount] : attribution.branches[index]!;
+  if (attribution.conflicted[index] || callCountUnreliable(method, attributedMethod, statements, branches)) {
     return unavailableMethodCoverage(method, "counter_conflict");
   }
   return computeMethodCoverage(method, statements, branches);
 }
 
-/** A function that ran always has a V8 call count; without it, its own coverage would miss that counter. */
+/**
+ * A function that ran always has a V8 call count; without it, its own coverage would miss that counter. Without one
+ * and without any counter of its own, whether it ran cannot be told at all.
+ */
+function callCountUnreliable(
+  method: MethodDescriptor,
+  attributedMethod: AttributedMethod,
+  statements: StatementCoverageUnit[],
+  branches: BranchCoverageUnit[]
+): boolean {
+  if (!attributedMethod.callCountUnknown) {
+    return false;
+  }
+  const empty = statements.length === 0 && branches.length === 0;
+  return ran(statements, branches) || (empty && method.expectsStatementCoverage);
+}
+
+/** A function that ran has a counter with hits. */
 function ran(statements: StatementCoverageUnit[], branches: BranchCoverageUnit[]): boolean {
   return (
     statements.some((statement) => statement.hits > 0) || branches.some((branch) => branch.hits.some((hits) => hits > 0))

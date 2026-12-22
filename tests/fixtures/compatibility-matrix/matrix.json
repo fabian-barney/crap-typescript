@@ -646,9 +646,9 @@
         "Real output of Jest 30 with ts-jest and coverageProvider v8 (v8-to-istanbul). Every fnMap entry has decl equal to loc and covers the whole function from its first token; each called function gets a branch over that span with its call count; statements are whole lines starting at column 0; gap ranges start at column -1.",
         "The entry branch and the declaration line start where the whole-function span starts and go to that function. The instance-initializer range starting in the constructor's parameters is dropped.",
         "topLevel: complexity 2; lines 4/6, branches 1/2 -> 50%; CRAP 2.5. Rules.constructor: entry branch 1/1 -> CRAP 1. Rules.risky: complexity 3; lines 4/9, branches 1/2 -> 44.4%; CRAP 9 * (5/9)^3 + 3 = 4.543.",
-        "Rules.pick: entry branch only, its line belongs to risky -> 100% from branches; CRAP 1. Rules.handler: never called, its line starts outside its body -> N/A (statement_unattributed). outer and inner: 100% -> CRAP 1.",
+        "Rules.pick: entry branch only, its line belongs to risky -> 100% from branches; CRAP 1. Rules.handler: never called; its only line starts outside its body and keeps the initializer's count, so its call count, listed only in fnMap (f = 0), is its one counter -> 0%; CRAP 2. outer and inner: 100% -> CRAP 1.",
         "grade: complexity 5; lines 5/12 (line 39 is marked covered by the converter although it did not run), branches 1/3 -> 33.3%; CRAP 25 * (2/3)^3 + 5 = 12.407, so the gate fails.",
-        "Before #254: identical. The first revision of #254 trusted no span starting before the body and reported every function except Rules.handler as counter_conflict."
+        "Before #254: identical except Rules.handler, N/A (statement_unattributed). The first revision of #254 trusted no span starting before the body and reported every function except Rules.handler as counter_conflict."
       ],
       "expectedThresholdExceeded": true,
       "expectedMetrics": [
@@ -678,9 +678,9 @@
         },
         {
           "name": "Rules.handler",
-          "coverage": null,
-          "crapScore": null,
-          "unknownReason": "statement_unattributed"
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
         },
         {
           "name": "outer",
