@@ -31,7 +31,7 @@ interface AttributedMethod extends OwnershipMethod {
   closingLine?: ClosingLine | undefined;
   /**
    * The call count of an uncalled function, which v8-to-istanbul lists only in fnMap (`f` is 0) and not as a range:
-   * it counts as the function's call-count range with no hits.
+   * it counts as the function's call-count range with no hits. It never applies to a function without statements.
    */
   zeroCallCount?: BranchCoverageUnit | undefined;
 }
@@ -123,7 +123,7 @@ function v8Attributes(
     callCountUnknown,
     unidentifiedHeader: callCountUnknown ? ownDeclarationHeader(method) : undefined,
     closingLine: closingLineOf(method.functionSpan, ownRange, branches, v8Report),
-    zeroCallCount: zeroCallCountOf(match, ownRange, branches)
+    zeroCallCount: method.expectsStatementCoverage ? zeroCallCountOf(match, ownRange, branches) : undefined
   };
 }
 

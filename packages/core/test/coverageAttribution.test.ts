@@ -1087,6 +1087,25 @@ export class Api {
     expect(reasons(methods, report(0, 2))).toEqual([100]);
   });
 
+  it("keeps an uncalled empty function structurally covered despite its zero call count", async () => {
+    const source = `export class Svc {
+  constructor(private readonly sink: string[]) {}
+}
+`;
+    const methods = await parseSource(source);
+    const constructorSpan = methods[0]!.functionSpan!;
+    expect(constructorSpan).toEqual({ startLine: 2, startColumn: 2, endLine: 2, endColumn: 49 });
+
+    // An empty body has no statements of its own, as with the Istanbul provider: 100%, not 0% from its call count.
+    expect(
+      reasons(methods, {
+        functions: [{ name: "Svc", span: constructorSpan, spanSource: "loc", wholeFunction: true, hits: 0 }],
+        statements: v8LineStatements(source, [1, 1, 1]),
+        branches: []
+      })
+    ).toEqual([100]);
+  });
+
   it("reports N/A for a function without a call count and without any counter of its own", async () => {
     const source = `const KEY = "k";
 

@@ -31,8 +31,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   measured from their V8 call-count range instead of an enclosing initializer span; when that range cannot be
   identified, a method that ran, or one without any counter of its own, reports `N/A`; decorator arguments keep
   their own counters. A closing line such as `};` that V8 counts for the enclosing range counts with the
-  function's own call count instead, and an uncalled function whose only line lies in its declaration header
-  counts with its zero `fnMap` call count (#254).
+  function's own call count instead. An uncalled function with statements counts with its zero `fnMap` call
+  count, so one whose only line lies in its declaration header reports 0% instead of no coverage; the zero
+  call count never applies to an empty function (#254).
 
 ### Added
 
