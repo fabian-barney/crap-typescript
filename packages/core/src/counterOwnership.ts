@@ -110,12 +110,14 @@ function declarationHeaderOf(method: OwnershipMethod): SourceSpan | undefined {
 }
 
 /**
- * V8-based converters give a line the count of the innermost range that covers all of it. A wrapped header line of a
- * function nested in an analyzed body that ends within the nested function's range therefore carries that function's
- * call count: its statement counter is no evidence about the enclosing function and is dropped, as the header lines of
- * a function that is not nested are. A line that continues past the nested function's range carries the enclosing count
- * and keeps the normal rules. So do ranges, as the enclosing function evaluates a computed member name, and the
- * counters of a function defined in the header, in a default parameter say.
+ * V8-based converters give a line the count of the last range that covers all of it, applying an enclosing function's
+ * ranges before those of the functions defined in it. A wrapped header line of a function nested in an analyzed body
+ * that ends within the nested function's range therefore carries that function's call count, even where a smaller range
+ * of the enclosing function covers it too, as in a wrapped computed member name: its statement counter is no evidence
+ * about the enclosing function and is dropped, as the header lines of a function that is not nested are. A line that
+ * continues past the nested function's range carries the enclosing count and keeps the normal rules. So do ranges, as
+ * the enclosing function evaluates a computed member name, and the counters of a function defined in the header, in a
+ * default parameter say.
  */
 function isNestedHeaderStatement(
   methods: OwnershipMethod[],
