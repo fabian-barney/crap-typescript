@@ -1227,7 +1227,7 @@ export class Deco {
       ).toEqual([100, 0]);
     });
 
-    it("drops a header line that continues past the nested function with the enclosing count", async () => {
+    it("keeps a header line that continues past the nested function with the enclosing function", async () => {
       const source = `export function pick(flag: boolean): number {
   const add = (
     left: number,
@@ -1255,8 +1255,43 @@ export class Deco {
         ]
       };
 
-      // pick keeps lines 1, 2 and 6-10 (5/7): header line 3 (0) and line 5, which keeps pick's count 1 past add's
-      // range, are dropped, and line 4 lies in add's parameter list. Its branches give 50%.
+      // pick keeps lines 1, 2 and 5-10 (6/8): header line 3 carries add's count 0 and is dropped, line 4 lies in add's
+      // parameter list, and line 5 continues past add's range with pick's own count 1. Its branches give 50%.
+      expect(statementPercents(methods, coverage)[0]).toBe(75);
+      expect(reasons(methods, coverage)).toEqual([50, 0]);
+    });
+
+    it("drops a header line that ends exactly where the nested function's range ends", async () => {
+      const source = `export function pick(flag: boolean): number {
+  const add = (
+    left: number,
+    right: number,
+  ): number => left + right
+  if (flag) {
+    return add(1, 2)
+  }
+  return 0
+}
+`;
+      const methods = await parseSource(source);
+      const pickSpan = { startLine: 1, startColumn: 0, endLine: 10, endColumn: 1 };
+      const addSpan = { startLine: 2, startColumn: 14, endLine: 5, endColumn: 27 };
+      expect(methods.map((method) => method.functionSpan)).toEqual([pickSpan, addSpan]);
+      // The counts of a real Jest 30 v8 report: without a semicolon, line 5 ends at add's range end and carries
+      // add's count 0.
+      const coverage: FileCoverage = {
+        functions: [
+          { name: "pick", span: pickSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "add", span: addSpan, spanSource: "loc", wholeFunction: true, hits: 0 }
+        ],
+        statements: v8LineStatements(source, [1, 1, 0, 0, 0, 1, 0, 0, 1, 1]),
+        branches: [
+          { span: pickSpan, hits: [1], kind: "branch" },
+          { span: { startLine: 6, startColumn: 12, endLine: 8, endColumn: 3 }, hits: [0], kind: "branch" }
+        ]
+      };
+
+      // pick keeps lines 1, 2 and 6-10 (5/7): header lines 3 and 5 are dropped, line 4 lies in add's parameter list.
       expect(statementPercents(methods, coverage)[0]).toBeCloseTo(71.43, 2);
       expect(reasons(methods, coverage)).toEqual([50, 0]);
     });
@@ -1296,8 +1331,8 @@ export class Deco {
         ]
       };
 
-      // outer keeps lines 1, 2, 12 and 13: lines 3 and 11 of inner's header are dropped, lines 4 and 10 lie in inner's
-      // parameter list. choose keeps its lines 5-9 (3/5) although they lie in inner's header.
+      // outer keeps lines 1, 2 and 11-13: header line 3 is dropped, line 11 continues past inner's range with outer's
+      // count, and lines 4 and 10 lie in inner's parameter list. choose keeps its lines 5-9 (3/5) in inner's header.
       expect(statementPercents(methods, coverage)).toEqual([100, null, 60]);
       expect(reasons(methods, coverage)).toEqual([100, 100, 50]);
     });

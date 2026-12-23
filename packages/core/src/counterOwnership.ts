@@ -69,7 +69,7 @@ export function preciseCounterOwnership(
   if (headerClaim !== null) {
     return headerClaim;
   }
-  if (isNestedHeaderStatement(methods, headerMethods, counter, structural)) {
+  if (isNestedHeaderStatement(methods, headerMethods, span, counter, structural)) {
     return DROPPED;
   }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
@@ -110,16 +110,17 @@ function declarationHeaderOf(method: OwnershipMethod): SourceSpan | undefined {
 }
 
 /**
- * V8-based converters give a line the count of the innermost range that covers all of it, so the statement counter of a
- * wrapped header line of a function nested in an analyzed body carries the nested function's call count, or the
- * enclosing count when the line continues past the nested function's range. Either way it is no evidence about the
- * enclosing function, and it is dropped, as the header lines of a function that is not nested are. Ranges keep the
- * normal rules: the enclosing function evaluates a computed member name, so a range there is its own. So does a counter
- * of a function defined in the header, in a default parameter say.
+ * V8-based converters give a line the count of the innermost range that covers all of it. A wrapped header line of a
+ * function nested in an analyzed body that ends within the nested function's range therefore carries that function's
+ * call count: its statement counter is no evidence about the enclosing function and is dropped, as the header lines of
+ * a function that is not nested are. A line that continues past the nested function's range carries the enclosing count
+ * and keeps the normal rules. So do ranges, as the enclosing function evaluates a computed member name, and the
+ * counters of a function defined in the header, in a default parameter say.
  */
 function isNestedHeaderStatement(
   methods: OwnershipMethod[],
   headerMethods: number[],
+  span: SourceSpan,
   counter: CounterKind,
   structural: Exclude<StructuralOwner, { kind: "parameter" }>
 ): boolean {
@@ -127,7 +128,14 @@ function isNestedHeaderStatement(
     return false;
   }
   const ownerBody = methods[structural.index]!.bodySpan;
-  return headerMethods.some((index) => !spanContains(declarationHeaderOf(methods[index]!)!, ownerBody));
+  return headerMethods.some((index) => {
+    const method = methods[index]!;
+    return !spanContains(declarationHeaderOf(method)!, ownerBody) && endsWithin(span, method.wholeFunctionSpan!);
+  });
+}
+
+function endsWithin(span: SourceSpan, range: SourceSpan): boolean {
+  return comparePosition(span.endLine, span.endColumn, range.endLine, range.endColumn) <= 0;
 }
 
 /**
