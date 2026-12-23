@@ -181,7 +181,8 @@ Statement and branch attribution:
 
 - a counter is located by its start position; its end may extend past the function body
 - the structural owner of a counter is the innermost analyzed function body that contains its start, according to the TypeScript AST
-- the function body is the measurement boundary: the counters of default values in a parameter list, including those inside their initializers, are excluded from the coverage of the declaring function and of every enclosing function; this applies to simple and destructured defaults, whether or not the default was used, so `100%` function coverage does not show that parameter defaults were exercised
+- counters inside the parameter list of a function nested in an analyzed body, such as default values, belong to no function body and are excluded
+- the function body is the measurement boundary: counters of default values that start in a parameter list, including those inside their initializers, are excluded from the coverage of the declaring function too, whether it is nested or not; this applies to simple and destructured defaults, whether or not the default was used, so `100%` function coverage does not show that parameter defaults were exercised
 - a function analyzed on its own that is defined inside a parameter initializer keeps its own counters, including its V8 call count; destructuring defaults inside a function body count for that body
 - the boundary does not change how ambiguity is handled: a default-value counter that the rules below find contested still makes its candidate functions report `N/A` with a warning
 - the Istanbul owner is the innermost analyzed function, by AST nesting, whose matched `fnMap` span contains the counter start; that span is cut off at the AST body end, and a function without a reliable `fnMap` match uses its AST body
