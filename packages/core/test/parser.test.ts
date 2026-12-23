@@ -761,6 +761,32 @@ export function createHandlers() {
     expect(methods.filter((method) => method.displayName === "<assigned>")).toHaveLength(3);
   });
 
+  it("leaves the name out of the parameter list when it is an arrow function's only, plain parameter", async () => {
+    const tempDir = await createTempDir("crap-parser-");
+    tempDirs.push(tempDir);
+    const filePath = path.join(tempDir, "sample.ts");
+    const plain = ["x => x", "async x => x", "(x) => x", "(x?: number) => x", "<T>(x: T) => x"];
+    const types = ["?: number", ": T"];
+    const recorded = ["x = 1", "{ x }", "[x]", "...x", "x, y"];
+    const lines = [
+      "export function outer() {",
+      "  return [",
+      ...plain.map((arrow) => `    ${arrow},`),
+      ...recorded.map((parameters) => `    (${parameters}) => x,`),
+      "    function (x) { return x; }",
+      "  ];",
+      "}"
+    ];
+    await writeFile(filePath, `${lines.join("\n")}\n`);
+
+    const [outer] = await parseFileMethods(filePath);
+
+    const recordedText = outer!.nestedParameterSpans!.map((span) =>
+      lines[span.startLine - 1]!.slice(span.startColumn, span.endColumn)
+    );
+    expect(recordedText).toEqual([...types, ...recorded, "x"]);
+  });
+
   it("measures complexity on the body only, without parameter defaults", async () => {
     const tempDir = await createTempDir("crap-parser-");
     tempDirs.push(tempDir);

@@ -93,16 +93,34 @@ function parameterListSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan
   if (!isFunctionLikeWithParameters(node)) {
     return null;
   }
-  const first = node.parameters[0];
-  const last = node.parameters[node.parameters.length - 1];
-  if (!first || !last) {
-    return null;
-  }
-  return toSourceSpanBetween(first.getStart(sourceFile), last.end, sourceFile);
+  const first = node.parameters[0]!;
+  const last = node.parameters[node.parameters.length - 1]!;
+  const start = isArrowWithPlainParameter(node) ? first.name.end : first.getStart(sourceFile);
+  return start === last.end ? null : toSourceSpanBetween(start, last.end, sourceFile);
 }
 
 function isFunctionLikeWithParameters(node: ts.Node): node is ts.FunctionLikeDeclaration {
   return FUNCTION_LIKE_KINDS.has(node.kind) && (node as ts.FunctionLikeDeclaration).parameters.length > 0;
+}
+
+/**
+ * An arrow function whose only parameter is a plain name, as in `x => x` or `(x: number) => x`. The name runs no code, so
+ * a counter that starts there covers the arrow itself and belongs to the enclosing function: `x => x` starts at its
+ * parameter, and Babel omits the parentheses of `(x) => x`. The name is therefore left out of the parameter list; a type
+ * after it stays in, as V8-based reports count its lines. A default value, a destructuring pattern or a rest parameter
+ * runs code, whose counters can start there as well once it is compiled.
+ */
+function isArrowWithPlainParameter(node: ts.Node): boolean {
+  return ts.isArrowFunction(node) && node.parameters.length === 1 && isPlainParameter(node.parameters[0]!);
+}
+
+function isPlainParameter(parameter: ts.ParameterDeclaration): boolean {
+  return (
+    ts.isIdentifier(parameter.name) &&
+    parameter.initializer === undefined &&
+    parameter.dotDotDotToken === undefined &&
+    parameter.modifiers === undefined
+  );
 }
 
 function throwIfParseDiagnostics(sourceFile: ts.SourceFile): void {
