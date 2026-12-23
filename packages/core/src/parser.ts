@@ -90,7 +90,7 @@ export async function parseFileMethods(filePath: string): Promise<MethodDescript
 }
 
 function parameterListSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan | null {
-  if (!isFunctionLikeWithParameters(node)) {
+  if (!isFunctionLikeWithParameters(node) || isArrowWithoutParentheses(node, sourceFile)) {
     return null;
   }
   const first = node.parameters[0];
@@ -103,6 +103,17 @@ function parameterListSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan
 
 function isFunctionLikeWithParameters(node: ts.Node): node is ts.FunctionLikeDeclaration {
   return FUNCTION_LIKE_KINDS.has(node.kind) && (node as ts.FunctionLikeDeclaration).parameters.length > 0;
+}
+
+/**
+ * The only parameter of `x => x` is a bare name, so no counter can belong to it. A counter that starts there covers the
+ * whole arrow and belongs to the enclosing function, as one that starts at the parenthesis of `(x) => x` does.
+ */
+function isArrowWithoutParentheses(node: ts.Node, sourceFile: ts.SourceFile): boolean {
+  return (
+    ts.isArrowFunction(node) &&
+    !node.getChildren(sourceFile).some((child) => child.kind === ts.SyntaxKind.OpenParenToken)
+  );
 }
 
 function throwIfParseDiagnostics(sourceFile: ts.SourceFile): void {
