@@ -118,10 +118,13 @@ checks npm integrity and provenance, runs a clean registry consumer smoke test, 
 promotes the draft only after all checks succeed.
 
 The npm read API can lag successful publication. Verification checks both version details
-and npm's separate install-metadata representation, and the smoke install revalidates its cache.
-Verification retries missing metadata,
-missing provenance, rate limits, and temporary server failures up to 60 times at ten-second
+and the full and abbreviated package documents. The registry caches these two separately, and an install
+reads one of them, depending on the client. The smoke test revalidates its npm cache.
+Verification retries missing metadata, missing provenance, rate limits, and temporary server failures up to 60 times at ten-second
 intervals per package. Integrity mismatches and permanent permission errors fail immediately.
+A later request can still get an outdated answer, so the registry smoke test repeats `npm install` and
+`npm audit signatures` within the same limits while npm reports that a version of this release does not exist.
+Any other npm error fails immediately.
 
 If all four uploads succeeded but only this read-side propagation check failed, recovery
 may finish verification without republishing: download the original draft assets, verify
