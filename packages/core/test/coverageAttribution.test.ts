@@ -824,6 +824,40 @@ export const Timestamped = <T extends Ctor>(Base: T) => class extends Base {
       const [percent] = reasons(methods, { ...report, statements: knownEnds });
       expect(percent).toBeCloseTo(66.67, 2);
     });
+
+    it("never takes a source-mapped Istanbul statement on an unindented closing line for one", async () => {
+      // The same ES5 shape with every line starting at column 0: the statements spanning lines or with an unknown end
+      // keep the report Istanbul's.
+      const methods = await parseSource(`export const
+make =
+() =>
+class {
+x = 1;
+};
+`);
+      const span = (startLine: number, endLine: number, endColumn: number) => ({
+        startLine,
+        startColumn: 0,
+        endLine,
+        endColumn
+      });
+      const report: FileCoverage = {
+        functions: [
+          { name: "(anonymous_0)", span: span(3, 4, MAX_COLUMN), spanSource: "loc", hits: 1 },
+          { name: "(anonymous_1)", span: span(4, 6, 1), spanSource: "loc", hits: 1 }
+        ],
+        statements: [
+          { span: span(3, 4, MAX_COLUMN), hits: 1 },
+          { span: span(4, 4, MAX_COLUMN), hits: 1 },
+          { span: span(5, 5, 6), hits: 0 },
+          { span: span(6, 6, 2), hits: 1 },
+          { span: span(2, 2, MAX_COLUMN), hits: 1 }
+        ],
+        branches: []
+      };
+      const [percent] = reasons(methods, report);
+      expect(percent).toBeCloseTo(66.67, 2);
+    });
   });
 
   describe("a V8 report scored for a descriptor without its function span", () => {

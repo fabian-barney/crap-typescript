@@ -130,9 +130,9 @@ function hasOnlyLineCounters(statements: StatementCoverageUnit[]): boolean {
 
 /**
  * With line counters only, a closing line that continues past a multi-line body, as in `});`, has a counter that starts
- * in the body and ends after it. A statement from the syntax tree ends where its body does, and source-mapped
- * statements that do not, such as an ES5 class expression's `return`, come with statements that do not start at
- * column 0.
+ * in the body and ends after it. A statement from the syntax tree ends where its body does. Source-mapped statements
+ * that do not, such as an ES5 class expression's `return`, come with statements that are not line counters: indented,
+ * spanning lines, or with an unknown end.
  */
 function hasV8ClosingLineCounter(bodySpan: SourceSpan, statements: StatementCoverageUnit[]): boolean {
   return (
