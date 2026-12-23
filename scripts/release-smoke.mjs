@@ -186,7 +186,7 @@ async function verifyConsumer(runner, vitestVersion) {
       verifyScenario(directory, runner, scenario);
     }
     verifyCli(directory);
-    if (values.registry) await npmInConsumer(directory, ["audit", "signatures"]);
+    if (values.registry) await npmInConsumer(directory, ["audit", "signatures", "--prefer-online"]);
     console.log(`Verified ${runner} consumer (Vitest ${vitestVersion}, Node ${process.versions.node})`);
   } finally {
     assert.equal(path.dirname(directory), temporaryRoot);
