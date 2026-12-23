@@ -761,17 +761,29 @@ export function createHandlers() {
     expect(methods.filter((method) => method.displayName === "<assigned>")).toHaveLength(3);
   });
 
-  it("records no parameter list for an arrow function without parentheses", async () => {
+  it("records no parameter list for an arrow function whose only parameter is a plain name", async () => {
     const tempDir = await createTempDir("crap-parser-");
     tempDirs.push(tempDir);
     const filePath = path.join(tempDir, "sample.ts");
-    const body = "  return [x => use(x), async y => use(y), (z) => use(z)];";
-    await writeFile(filePath, `export function outer() {\n${body}\n}\n`);
+    const plain = ["x => x", "async x => x", "(x) => x", "(x?: number) => x", "<T>(x: T) => x"];
+    const recorded = ["x = 1", "{ x }", "[x]", "...x", "x, y"];
+    const lines = [
+      "export function outer() {",
+      "  return [",
+      ...plain.map((arrow) => `    ${arrow},`),
+      ...recorded.map((parameters) => `    (${parameters}) => x,`),
+      "    function (x) { return x; }",
+      "  ];",
+      "}"
+    ];
+    await writeFile(filePath, `${lines.join("\n")}\n`);
 
     const [outer] = await parseFileMethods(filePath);
 
-    const startColumn = body.indexOf("z) =>");
-    expect(outer!.nestedParameterSpans).toEqual([{ startLine: 2, startColumn, endLine: 2, endColumn: startColumn + 1 }]);
+    const recordedText = outer!.nestedParameterSpans!.map((span) =>
+      lines[span.startLine - 1]!.slice(span.startColumn, span.endColumn)
+    );
+    expect(recordedText).toEqual([...recorded, "x"]);
   });
 
   it("measures complexity on the body only, without parameter defaults", async () => {

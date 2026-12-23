@@ -90,7 +90,7 @@ export async function parseFileMethods(filePath: string): Promise<MethodDescript
 }
 
 function parameterListSpan(node: ts.Node, sourceFile: ts.SourceFile): SourceSpan | null {
-  if (!isFunctionLikeWithParameters(node) || isArrowWithoutParentheses(node, sourceFile)) {
+  if (!isFunctionLikeWithParameters(node) || isArrowWithPlainParameter(node)) {
     return null;
   }
   const first = node.parameters[0];
@@ -106,13 +106,21 @@ function isFunctionLikeWithParameters(node: ts.Node): node is ts.FunctionLikeDec
 }
 
 /**
- * The only parameter of `x => x` is a bare name, so no counter can belong to it. A counter that starts there covers the
- * whole arrow and belongs to the enclosing function, as one that starts at the parenthesis of `(x) => x` does.
+ * An arrow function whose only parameter is a plain name, as in `x => x` or `(x: number) => x`. The parameter runs no
+ * code, so no counter belongs to it. A counter that starts there covers the arrow itself and belongs to the enclosing
+ * function: `x => x` starts at its parameter, and Babel omits the parentheses of `(x) => x`. A default value, a
+ * destructuring pattern or a rest parameter runs code, whose counters can start there as well once it is compiled.
  */
-function isArrowWithoutParentheses(node: ts.Node, sourceFile: ts.SourceFile): boolean {
+function isArrowWithPlainParameter(node: ts.Node): boolean {
+  return ts.isArrowFunction(node) && node.parameters.length === 1 && isPlainParameter(node.parameters[0]!);
+}
+
+function isPlainParameter(parameter: ts.ParameterDeclaration): boolean {
   return (
-    ts.isArrowFunction(node) &&
-    !node.getChildren(sourceFile).some((child) => child.kind === ts.SyntaxKind.OpenParenToken)
+    ts.isIdentifier(parameter.name) &&
+    parameter.initializer === undefined &&
+    parameter.dotDotDotToken === undefined &&
+    parameter.modifiers === undefined
   );
 }
 

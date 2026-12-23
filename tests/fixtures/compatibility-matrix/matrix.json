@@ -756,6 +756,141 @@
       ]
     },
     {
+      "name": "Jest v8 coverage through babel-jest of nested arrows with and without parentheses",
+      "fixture": "compatibility-matrix/jest-v8-babel-arrow-parameters",
+      "notes": [
+        "Output of Jest 30 with babel-jest and coverageProvider v8 for the source of jest-v8-unparenthesized-arrows without its type annotations; the exports were rewritten to CommonJS after Babel, at unchanged positions. Babel prints (x) => as x =>, so the V8 range of a parenthesized arrow starts at its parameter too (#264).",
+        "The hand calculation is that of jest-v8-unparenthesized-arrows. parenthesizedInline: the callback's call count starts at x (26:27) and counts: call count 1/1, callback 1/1, untaken alternative 0/1 -> 66.7%; CRAP 4 * (1/3)^3 + 2 = 2.148. Dropped as a parameter-list counter, it would be 1/2, CRAP 2.5."
+      ],
+      "expectedWarnings": [],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "fail",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "bareAssigned",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "bareChild",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedAssigned",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedChild",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "bareReturned",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedReturned",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "bareInline",
+          "coverage": 66.7,
+          "crapScore": 2.148,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedInline",
+          "coverage": 66.7,
+          "crapScore": 2.148,
+          "unknownReason": null
+        },
+        {
+          "name": "bareCalled",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "bareCalledChild",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedCalled",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "parenthesizedCalledChild",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage of arrow parameters compiled to ES5",
+      "fixture": "compatibility-matrix/jest-v8-es5-arrow-parameters",
+      "notes": [
+        "Real output of Jest 30 with ts-jest, target ES5 and coverageProvider v8. Compiled to ES5, an unused default is an if block that did not run, and its V8 range starts at the parameter, as the range of a whole arrow does in jest-v8-babel-arrow-parameters. Only an arrow whose single parameter is a plain name has no parameter list to exclude (#264); defaults stay excluded (#255).",
+        "unusedDefault: complexity 1; lines 3/3; call count 1/1 and the callback's 1/1; the unused default (2:18-2:28, 0 hits) is excluded although its range ends past the parameter list (2:23) -> 100%; CRAP 1. Counted, it would be 2/3, CRAP 1.037.",
+        "unusedDestructuredDefault: likewise, with the unused default at 6:28-6:32 excluded -> 100%; CRAP 1.",
+        "restParameter: complexity 1; lines 3/3; call count 1/1 and the callback's 1/1 -> 100%; CRAP 1.",
+        "plainParameter, bareParameter: complexity 2; lines 3/3; call count 1/1, the callback's 1/1 and the untaken alternative 0/1 -> 66.7%; CRAP 2.148."
+      ],
+      "expectedWarnings": [],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "unusedDefault",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "unusedDestructuredDefault",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "restParameter",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "plainParameter",
+          "coverage": 66.7,
+          "crapScore": 2.148,
+          "unknownReason": null
+        },
+        {
+          "name": "bareParameter",
+          "coverage": 66.7,
+          "crapScore": 2.148,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
       "name": "unknown start column on a line with another statement",
       "fixture": "compatibility-matrix/null-start-column",
       "notes": [
