@@ -222,6 +222,655 @@
           "coverage": 100
         }
       ]
+    },
+    {
+      "name": "#250 layout A: trailing space extends the reported end column",
+      "fixture": "compatibility-matrix/issue-250-trailing-space",
+      "notes": [
+        "onSave: complexity 2 (ternary); statements 2/2 (own body, nested callback), branches 1/2 -> coverage 50%; CRAP = 2^2 * 0.5^3 + 2 = 2.5.",
+        "wire: complexity 1; statement 1/1 -> 100%; CRAP 1. Before #254, onSave was N/A (fnmap_conflict) and its counters leaked into wire (50%, CRAP 1.125)."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "schedule",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "register",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "wire",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "onSave",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "#250 layout B: unknown end column on a one-line property",
+      "fixture": "compatibility-matrix/issue-250-null-end",
+      "notes": [
+        "onSave: complexity 2 (ternary); statements 2/2 (own body, nested callback), branches 1/2 -> coverage 50%; CRAP = 2^2 * 0.5^3 + 2 = 2.5.",
+        "wire: complexity 1; statement 1/1 -> 100%; CRAP 1. Before #254, onSave was N/A (fnmap_conflict) and its counters leaked into wire (50%, CRAP 1.125)."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "schedule",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "register",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "wire",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "onSave",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "#250 variant: block-bodied nested callback on the same line",
+      "fixture": "compatibility-matrix/issue-250-block-callback",
+      "notes": [
+        "retry: complexity 2; statement 1/1, branches 1/2 -> 50%; CRAP = 4 * 0.125 + 2 = 2.5.",
+        "loaders.load: complexity 2; statements 1/2 (nested callback uncovered), branches 2/2 -> 50%; CRAP 2.5. Losing the nested counter would give 100% and CRAP 2."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "retry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "loaders.load",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "fnMap conflict on a parent with a measurable child",
+      "fixture": "compatibility-matrix/nested-conflict-parent",
+      "notes": [
+        "parent: two drifted fnMap entries, neither starting at the body start -> fnmap_conflict.",
+        "child: complexity 2; statements 2/3, branches 1/2 -> 50%; CRAP 2.5."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for parent. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parent",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        },
+        {
+          "name": "child",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "fnMap conflict on a child with a measurable grandchild",
+      "fixture": "compatibility-matrix/nested-conflict-child",
+      "notes": [
+        "inner: fnmap_conflict; its counters stay with it and are discarded.",
+        "outer: statements 2/2 -> 100%, CRAP 1 (before #254: inner's branch leaked in, 50%, CRAP 1.125). match: 1/1 -> 100%, CRAP 1."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for inner. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "outer",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "inner",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        },
+        {
+          "name": "match",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "counters of a conflicted child do not leak into the parent",
+      "fixture": "compatibility-matrix/parent-leak",
+      "notes": [
+        "parentLeak: statement 1/1 -> 100%, CRAP 1. Before #254 the child's two uncovered statements leaked in: 1/3 = 33.3%, CRAP 1.296."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for child. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parentLeak",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "child",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        }
+      ]
+    },
+    {
+      "name": "leftward start drift over a parent conditional",
+      "fixture": "compatibility-matrix/leftward-start-drift",
+      "notes": [
+        "The fnMap span of scale starts at the parent's conditional on the same line. The AST says chooser, Istanbul says scale: contested.",
+        "Before #254: chooser 100% (CRAP 2) and scale 50% (CRAP 1.125), both wrong."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to chooser. Coverage will be N/A.",
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to scale. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "chooser",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        },
+        {
+          "name": "scale",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "unused default parameter of a nested callback",
+      "fixture": "compatibility-matrix/nested-default-parameter",
+      "notes": [
+        "classify: complexity 6 (4 ifs, 1 ternary); statements 11/11, branches 10/10 -> 100%; CRAP 6.0, within the default threshold 6.",
+        "The default-arg branch [0] lies in the callback's parameter list and is excluded. Before #254 it counted: 10/11 branches, CRAP 6.027, gate failed."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "classify",
+          "coverage": 100,
+          "crapScore": 6,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "unknown start column on a line with another statement",
+      "fixture": "compatibility-matrix/null-start-column",
+      "notes": [
+        "The statement with an unknown start column shares line 3 with `return value;`: contested. Before #254 it was dropped silently: 2/3 statements, CRAP 2.148."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to parseCount. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "parseCount",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "line-only branch on a line shared by a parent and a nested child",
+      "fixture": "compatibility-matrix/line-only-branch-shared",
+      "notes": [
+        "The branch is known only by line 2, where both route and pick have code: contested for both. Before #254 it went to route."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to route. Coverage will be N/A.",
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to pick. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "route",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        },
+        {
+          "name": "pick",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "colliding line-only branches",
+      "fixture": "compatibility-matrix/colliding-line-only-branches",
+      "notes": [
+        "Two line-only branches [1, 0] and [0, 1] on one line cannot be told apart: contested. Before #254 they were merged into [1, 1]: 100%, CRAP 3."
+      ],
+      "expectedWarnings": [
+        "Warning: Coverage counters in src/sample.ts could not be attributed reliably to pickBoth. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "pickBoth",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "counter_conflict"
+        }
+      ]
+    },
+    {
+      "name": "non-ASCII, emoji, comments and multi-line expressions",
+      "fixture": "compatibility-matrix/positions-unicode",
+      "notes": [
+        "Columns are UTF-16 code units: each emoji counts twice.",
+        "shout.loud: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5.",
+        "total: statements 1/3 (both chained callbacks uncovered) -> 33.3%; CRAP = (2/3)^3 + 1 = 1.296."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "decorate",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "apply",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "shout.loud",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "total",
+          "coverage": 33.3,
+          "crapScore": 1.296,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "TSX components with nested callbacks",
+      "fixture": "compatibility-matrix/tsx-nested-callbacks",
+      "notes": [
+        "List: statements 2/3 -> 66.7%; CRAP = (1/3)^3 + 1 = 1.037.",
+        "Row: one-line arrow with an unknown end column and a nested callback; statements 1/2 -> 50%; CRAP 1.125.",
+        "Badge: complexity 2; statement 1/1, branches 1/2 -> 50%; CRAP 2.5."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "List",
+          "coverage": 66.7,
+          "crapScore": 1.037,
+          "unknownReason": null
+        },
+        {
+          "name": "Row",
+          "coverage": 50,
+          "crapScore": 1.125,
+          "unknownReason": null
+        },
+        {
+          "name": "Badge",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "complex one-line arrow with a nested callback is measured and gated",
+      "fixture": "compatibility-matrix/gate-false-negative",
+      "notes": [
+        "checks.check: complexity 4 (&&, ||, ternary); never called -> 0%; CRAP = 16 + 4 = 20, over the threshold.",
+        "Before #254 it was N/A (fnmap_conflict) and the gate passed."
+      ],
+      "expectedThresholdExceeded": true,
+      "expectedMetrics": [
+        {
+          "name": "run",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "checks.check",
+          "coverage": 0,
+          "crapScore": 20,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "inner function whose unknown end column reaches past its parent",
+      "fixture": "compatibility-matrix/inner-null-end-past-parent",
+      "notes": [
+        "innerFn: the parent's fnMap entry also matches its line and is not nested inside it -> fnmap_conflict.",
+        "outerFn: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5. Before #254 innerFn's uncovered counters leaked in: 25%, CRAP 3.6875."
+      ],
+      "expectedWarnings": [
+        "Warning: Function coverage metadata in src/sample.ts could not be matched unambiguously for innerFn. Coverage will be N/A."
+      ],
+      "expectedMetrics": [
+        {
+          "name": "outerFn",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "innerFn",
+          "coverage": null,
+          "crapScore": null,
+          "unknownReason": "fnmap_conflict"
+        }
+      ]
+    },
+    {
+      "name": "neighbours on one line with an unknown end column and a later statement",
+      "fixture": "compatibility-matrix/neighbors-null-end",
+      "notes": [
+        "pair.first reports an unknown end column; its span is clamped to its body, so build keeps its later return statement.",
+        "build: complexity 2; statements 2/2, branches 1/2 -> 50%; CRAP 2.5. pair.first: 1/1 -> CRAP 1. pair.second: 0% -> CRAP 6.",
+        "Before #254: build 100% (CRAP 2) and pair.first 50% (CRAP 1.125)."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "build",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "pair.first",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "pair.second",
+          "coverage": 0,
+          "crapScore": 6,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage with whole-function spans",
+      "fixture": "compatibility-matrix/jest-v8-whole-function-spans",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 (v8-to-istanbul). Every fnMap entry has decl equal to loc and covers the whole function from its first token; each called function gets a branch over that span with its call count; statements are whole lines starting at column 0; gap ranges start at column -1.",
+        "The entry branch and the declaration line start where the whole-function span starts and go to that function. The instance-initializer range starting in the constructor's parameters is dropped.",
+        "topLevel: complexity 2; lines 4/6, branches 1/2 -> 50%; CRAP 2.5. Rules.constructor: entry branch 1/1 -> CRAP 1. Rules.risky: complexity 3; lines 4/9, branches 1/2 -> 44.4%; CRAP 9 * (5/9)^3 + 3 = 4.543.",
+        "Rules.pick: entry branch only, its line belongs to risky -> 100% from branches; CRAP 1. Rules.handler: never called; its only line starts outside its body and keeps the initializer's count, so its call count, listed only in fnMap (f = 0), is its one counter -> 0%; CRAP 2. outer and inner: 100% -> CRAP 1.",
+        "grade: complexity 5; lines 5/12 (line 39 is marked covered by the converter although it did not run), branches 1/3 -> 33.3%; CRAP 25 * (2/3)^3 + 5 = 12.407, so the gate fails.",
+        "Before #254: identical except Rules.handler, N/A (statement_unattributed). The first revision of #254 trusted no span starting before the body and reported every function except Rules.handler as counter_conflict."
+      ],
+      "expectedThresholdExceeded": true,
+      "expectedMetrics": [
+        {
+          "name": "topLevel",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Rules.constructor",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "Rules.risky",
+          "coverage": 44.4,
+          "crapScore": 4.543,
+          "unknownReason": null
+        },
+        {
+          "name": "Rules.pick",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "Rules.handler",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "outer",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "inner",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "grade",
+          "coverage": 33.3,
+          "crapScore": 12.407,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage of computed methods, class initializers and default-parameter functions",
+      "fixture": "compatibility-matrix/jest-v8-class-shapes",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 for the LF-saved source. The gap range after add's early return starts at column -1 (the LF line break before line 14).",
+        "Registry.add: complexity 2; lines 11-13 of 11-16 covered (3/6), branches: entry 1/1 and the gap after the early return 0/1 -> 50%; CRAP 2.5.",
+        "Registry[KEY] and Registry[Symbol.iterator] have computed names, so v8-to-istanbul lists no fnMap entry for them; their call count is the V8 branch that starts at '[' or '*' inside the declaration and ends with the method. The class-field and static initializer spans that enclose them are never matched to them.",
+        "Registry[KEY]: complexity 2; lines 19-20 covered, branches 1/2 (the join branch did not run) -> 50%; CRAP 2.5. Registry[Symbol.iterator]: 100% -> CRAP 1.",
+        "retry: complexity 3; the declaration line and lines 34-39 are covered; lines 31-33 lie in its declaration header and are dropped; branches 3/3 -> 100%; CRAP 3.",
+        "shouldRetry is defined in retry's default parameter, so its entry branch starts inside two declaration headers; it starts exactly where shouldRetry's whole-function span starts, so it is shouldRetry's. Branches 1/2 (the 'true' alternative did not run) -> 50%; CRAP 2.5.",
+        "Before #254: Registry[KEY] and Registry[Symbol.iterator] fnmap_conflict (two enclosing initializer spans matched), the rest identical."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "Registry.add",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[KEY]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[Symbol.iterator]",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "retry",
+          "coverage": 100,
+          "crapScore": 3,
+          "unknownReason": null
+        },
+        {
+          "name": "shouldRetry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage of the same source saved with CRLF line endings",
+      "fixture": "compatibility-matrix/jest-v8-class-shapes-crlf",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 for the CRLF-saved source. It differs from the LF report only in the gap range after add's early return, which starts at column -2 (the CRLF line break before line 14).",
+        "Same expectations as the LF case; reading -2 as column 0 keeps Registry.add measured instead of counter_conflict.",
+        "Before #254: Registry[KEY] and Registry[Symbol.iterator] fnmap_conflict, the rest identical."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "Registry.add",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[KEY]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "Registry[Symbol.iterator]",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "retry",
+          "coverage": 100,
+          "crapScore": 3,
+          "unknownReason": null
+        },
+        {
+          "name": "shouldRetry",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage through babel-jest of computed members that end an object literal",
+      "fixture": "compatibility-matrix/jest-v8-babel-computed-members",
+      "notes": [
+        "Real output of Jest 30 with babel-jest (@babel/preset-typescript) and coverageProvider v8. Babel drops the trailing comma after the last property, so the call-count ranges of [Symbol.iterator] (4:4-9:6) and get [key] (17:4-19:6) end one column past their functions, at the end of the last line.",
+        "[Symbol.iterator]: complexity 3; body lines 5-9 hit 1,0,0,1,1 -> statements 3/5 = 60%; branches: call count 1/1, the if block 0/1, the ternary alternative 0/1 -> 1/3; coverage is the lower 33.3%; CRAP 9 * (2/3)^3 + 3 = 5.667.",
+        "get [key]: complexity 2; body lines 18-19 covered -> 100%; branches: call count 1/1 and the unused consequent 0/1 -> 50%; CRAP 2.5.",
+        "makeCursor and makeLabel: complexity 1, every body line and their call counts covered -> 100%; CRAP 1. The highest score, 5.667, passes the default threshold 6.",
+        "Before #254: makeCursor and makeLabel statement_unattributed, [Symbol.iterator] 50%, get [key] 66.7%. An intermediate #254 revision required the range to end exactly with the function and credited both call counts to the enclosing function: 0% and CRAP 12 and 6, failing the gate."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "makeCursor",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "[Symbol.iterator]",
+          "coverage": 33.3,
+          "crapScore": 5.667,
+          "unknownReason": null
+        },
+        {
+          "name": "makeLabel",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "get [key]",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
+      "name": "Jest v8 coverage of uncalled members with wrapped headers and closing lines that continue",
+      "fixture": "compatibility-matrix/jest-v8-uncalled-members",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8 (babel-jest gives the same results). V8 never compiles an uncalled function: [inspect.custom] has no fnMap entry and no range, untouched has an fnMap entry with count 0 and no range. A line counts for a function only when its range covers the whole line.",
+        "Money[inspect.custom]: complexity 3, never called; the line counters of its wrapped header (lines 11-12) are dropped, body lines 13-17 have 0 hits -> 0%; CRAP 9 + 3 = 12, which fails the default threshold 6.",
+        "Money.untouched: complexity 2, never called; header lines 20-21 are dropped, body lines 22-25 have 0 hits; line 26 '  };' continues past its range (26:3) and keeps the enclosing count 1, and without a call-count range it is dropped -> 0%; CRAP 6.",
+        "tools.scale: complexity 2; line 32 '  },' continues past its range (32:3) and counts with its call count 1 -> statements 2/2; branches: call count 1/1, the unused alternative 0/1 -> 50%; CRAP 2.5. Money.constructor and Money.format: 100%, CRAP 1.",
+        "Before #254: Money[inspect.custom] 35% (CRAP 5.473, passing the gate) and Money.untouched fnmap_conflict. An intermediate #254 revision gave Money[inspect.custom] counter_conflict and Money.untouched 20% (CRAP 4.048), also passing the gate."
+      ],
+      "expectedThresholdExceeded": true,
+      "expectedMetrics": [
+        {
+          "name": "Money.constructor",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "Money.format",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "Money[inspect.custom]",
+          "coverage": 0,
+          "crapScore": 12,
+          "unknownReason": null
+        },
+        {
+          "name": "Money.untouched",
+          "coverage": 0,
+          "crapScore": 6,
+          "unknownReason": null
+        },
+        {
+          "name": "tools.scale",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        }
+      ]
     }
   ]
 }

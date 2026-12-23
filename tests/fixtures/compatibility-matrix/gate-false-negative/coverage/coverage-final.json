@@ -1,0 +1,227 @@
+{
+  "src/sample.ts": {
+    "path": "src/sample.ts",
+    "statementMap": {
+      "0": {
+        "start": {
+          "line": 2,
+          "column": 2
+        },
+        "end": {
+          "line": 2,
+          "column": 16
+        }
+      },
+      "1": {
+        "start": {
+          "line": 5,
+          "column": 22
+        },
+        "end": {
+          "line": 5,
+          "column": 143
+        }
+      },
+      "2": {
+        "start": {
+          "line": 5,
+          "column": 50
+        },
+        "end": {
+          "line": 5,
+          "column": 142
+        }
+      },
+      "3": {
+        "start": {
+          "line": 5,
+          "column": 60
+        },
+        "end": {
+          "line": 5,
+          "column": 72
+        }
+      }
+    },
+    "fnMap": {
+      "0": {
+        "name": "run",
+        "decl": {
+          "start": {
+            "line": 1,
+            "column": 16
+          },
+          "end": {
+            "line": 1,
+            "column": 19
+          }
+        },
+        "loc": {
+          "start": {
+            "line": 1,
+            "column": 48
+          },
+          "end": {
+            "line": 3,
+            "column": 1
+          }
+        },
+        "line": 1
+      },
+      "1": {
+        "name": "(anonymous_1)",
+        "decl": {
+          "start": {
+            "line": 5,
+            "column": 31
+          },
+          "end": {
+            "line": 5,
+            "column": 32
+          }
+        },
+        "loc": {
+          "start": {
+            "line": 5,
+            "column": 50
+          },
+          "end": {
+            "line": 5,
+            "column": 142
+          }
+        },
+        "line": 5
+      },
+      "2": {
+        "name": "(anonymous_2)",
+        "decl": {
+          "start": {
+            "line": 5,
+            "column": 54
+          },
+          "end": {
+            "line": 5,
+            "column": 55
+          }
+        },
+        "loc": {
+          "start": {
+            "line": 5,
+            "column": 60
+          },
+          "end": {
+            "line": 5,
+            "column": 72
+          }
+        },
+        "line": 5
+      }
+    },
+    "branchMap": {
+      "0": {
+        "loc": {
+          "start": {
+            "line": 5,
+            "column": 50
+          },
+          "end": {
+            "line": 5,
+            "column": 133
+          }
+        },
+        "type": "binary-expr",
+        "locations": [
+          {
+            "start": {
+              "line": 5,
+              "column": 50
+            },
+            "end": {
+              "line": 5,
+              "column": 85
+            }
+          },
+          {
+            "start": {
+              "line": 5,
+              "column": 89
+            },
+            "end": {
+              "line": 5,
+              "column": 110
+            }
+          },
+          {
+            "start": {
+              "line": 5,
+              "column": 114
+            },
+            "end": {
+              "line": 5,
+              "column": 133
+            }
+          }
+        ],
+        "line": 5
+      },
+      "1": {
+        "loc": {
+          "start": {
+            "line": 5,
+            "column": 50
+          },
+          "end": {
+            "line": 5,
+            "column": 141
+          }
+        },
+        "type": "cond-expr",
+        "locations": [
+          {
+            "start": {
+              "line": 5,
+              "column": 136
+            },
+            "end": {
+              "line": 5,
+              "column": 137
+            }
+          },
+          {
+            "start": {
+              "line": 5,
+              "column": 140
+            },
+            "end": {
+              "line": 5,
+              "column": 141
+            }
+          }
+        ],
+        "line": 5
+      }
+    },
+    "s": {
+      "0": 0,
+      "1": 1,
+      "2": 0,
+      "3": 0
+    },
+    "f": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "b": {
+      "0": [
+        0,
+        0,
+        0
+      ],
+      "1": [
+        0,
+        0
+      ]
+    }
+  }
+}

@@ -1,25 +1,36 @@
 import { readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { analyzeProject } from "../src/analyzeProject";
+import { calculateCrapScore, coverageForMethods, parseCoverageReport, parseFileMethods } from "../src/index";
+import type { MethodMetrics } from "../src/types";
 import { copyFixture, disposeTempDir, repoPath } from "./testUtils";
 
 interface ExpectedMetric {
   name: string;
   coverage: number | null;
+  /** Hand-computed CRAP score, compared at three decimals. */
+  crapScore?: number | null;
+  unknownReason?: string | null;
 }
 
 interface CompatibilityCase {
   name: string;
   fixture: string;
   pathMode?: "relative" | "absolute";
+  /** The hand calculation behind the expectations; documentation only. */
+  notes?: string[];
   expectedWarnings?: string[];
   expectedSelectedFiles?: string[];
+  expectedThresholdExceeded?: boolean;
   expectedMetrics: ExpectedMetric[];
 }
+
+// File matching by suffix and across workspace packages exists only in analyzeProject.
+const ANALYZE_PROJECT_ONLY_FIXTURES = new Set(["workspace-project", "compatibility-matrix/ambiguous-suffix-coverage"]);
 
 interface CompatibilityMatrix {
   cases: CompatibilityCase[];
@@ -54,13 +65,70 @@ describe("compatibility matrix", () => {
         );
       }
 
-      expect(result.metrics.map((metric) => ({
-        name: metric.displayName,
-        coverage: metric.coveragePercent === null ? null : Number(metric.coveragePercent.toFixed(1))
-      }))).toEqual(testCase.expectedMetrics);
+      expect(
+        result.metrics.map((metric, index) => toComparableMetric(metric, testCase.expectedMetrics[index]))
+      ).toEqual(testCase.expectedMetrics);
+
+      if (testCase.expectedThresholdExceeded !== undefined) {
+        expect(result.thresholdExceeded).toBe(testCase.expectedThresholdExceeded);
+      }
     });
   }
 });
+
+describe("public API parity", () => {
+  for (const testCase of matrix.cases.filter((candidate) => !ANALYZE_PROJECT_ONLY_FIXTURES.has(candidate.fixture))) {
+    it(`attributes ${testCase.name} like analyzeProject`, async () => {
+      const projectRoot = await copyFixture(testCase.fixture);
+      tempDirs.push(projectRoot);
+
+      const result = await analyzeProject({
+        projectRoot,
+        coverageMode: "existing-only"
+      });
+      const sourceFiles = await listSourceFiles(path.join(projectRoot, "src"));
+      expect(sourceFiles).toHaveLength(1);
+      const methods = await parseFileMethods(sourceFiles[0]!);
+      const report = await parseCoverageReport(path.join(projectRoot, "coverage", "coverage-final.json"), projectRoot);
+      expect(report.size).toBeLessThanOrEqual(1);
+      const coverage = coverageForMethods(methods, [...report.values()][0]);
+
+      expect(
+        methods.map((method, index) => ({
+          name: method.displayName,
+          coverage: coverage[index]!.coverage.percent,
+          unknownReason: coverage[index]!.coverage.unknownReason,
+          crapScore: calculateCrapScore(method.complexity, coverage[index]!.coverage.percent)
+        }))
+      ).toEqual(
+        result.metrics.map((metric) => ({
+          name: metric.displayName,
+          coverage: metric.coveragePercent,
+          unknownReason: metric.coverage.unknownReason,
+          crapScore: metric.crapScore
+        }))
+      );
+    });
+  }
+});
+
+function toComparableMetric(metric: MethodMetrics, expected: ExpectedMetric | undefined): ExpectedMetric {
+  return {
+    name: metric.displayName,
+    coverage: metric.coveragePercent === null ? null : Number(metric.coveragePercent.toFixed(1)),
+    ...(expected && "crapScore" in expected
+      ? { crapScore: metric.crapScore === null ? null : Number(metric.crapScore.toFixed(3)) }
+      : {}),
+    ...(expected && "unknownReason" in expected ? { unknownReason: metric.coverage.unknownReason } : {})
+  };
+}
+
+async function listSourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
 
 async function applyCoveragePathMode(projectRoot: string, testCase: CompatibilityCase): Promise<void> {
   if (testCase.pathMode !== "absolute") {

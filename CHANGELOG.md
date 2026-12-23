@@ -6,6 +6,47 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+### Fixed
+
+- Attribute coverage to one-line functions whose Istanbul span ends past the body, through trailing
+  whitespace or an unknown end column, while a nested callback shares the line; they were reported as
+  `N/A` (#250, #254).
+- Stop passing the counters of a function with ambiguous `fnMap` data to its enclosing function, which
+  could lower the parent's coverage and raise its CRAP score (#254).
+
+### Changed
+
+- Report `N/A` with a warning instead of a possibly wrong score when the TypeScript AST and the Istanbul
+  function spans disagree about a counter, including function spans that start before their body (#254).
+- Exclude counters in the parameter lists of nested functions, such as unused default values, from the
+  enclosing function (#254).
+- Keep counters with unknown or invalid columns instead of dropping or merging them; they are attributed
+  by line only when that is unambiguous (#254).
+- Select the canonical entry of duplicate `fnMap` entries independently of report order (#254).
+- Read columns `-1` and `-2` from V8-based converters (the LF or CRLF line break before a line) as the start of
+  that line, and locate counters without a usable end line by their start line instead of making the whole file
+  `N/A` (#254).
+- Recognize `fnMap` spans that cover the whole function, as Jest's `v8` provider and c8 report them, so their
+  functions keep numeric scores under the new attribution rules. Computed methods without `fnMap` entries are
+  measured from their V8 call-count range instead of an enclosing initializer span; when that range cannot be
+  identified, a method that ran, or one with statements but no counter of its own, reports `N/A`; decorator
+  arguments keep their own counters. A closing line such as `};` that V8 counts for the enclosing range counts
+  with the function's own call count instead. An uncalled function with statements counts with its zero `fnMap`
+  call count, so one whose only line lies in its declaration header reports 0% instead of no coverage. Functions
+  with statements that are defined in a function that never ran, or that are in a V8 report of a file no test
+  loaded, report 0% instead of `N/A`. The zero call count never applies to an empty function. A whole-function
+  entry that starts in a function's body, such as the synthesized constructor of a returned class expression, or
+  that starts before the function and ends after it, as an enclosing function's entry does, is never matched to
+  that function. A V8 report of a module where no function ran is still recognized as one when it has a named
+  function or a closing line such as `});` (#254).
+
+### Added
+
+- Add the `counter_conflict` coverage-unknown reason and the optional `MethodDescriptor.nestedParameterSpans`
+  and `MethodDescriptor.functionSpan` fields, which `parseFileMethods` fills. When a descriptor lacks
+  `functionSpan` and the report is V8-based or matches it to a whole-function span, every function in its file
+  reports `counter_conflict` (#254).
+
 ## [2.0.2] - 2026-11-15
 
 ### Changed

@@ -159,20 +159,42 @@ Coverage shall be attributed by matching the analyzed source file to an Istanbul
 
 File coverage lookup shall first prefer exact normalized absolute-path agreement between the analyzed file and an Istanbul coverage record. If exact lookup misses, the analyzer may fall back to suffix matching, first with the project-relative source path and then with the module-root-relative source path when the coverage report is sourced from that module root. A suffix fallback shall be accepted only when exactly one coverage record matches. If multiple records match an attempted suffix, coverage for that analyzed file shall be reported as `N/A` and the analyzer shall emit a warning instead of selecting a record by report order.
 
+Every numeric CRAP score shall be backed by reliable coverage attribution. When the analyzer cannot establish reliable attribution for a function, it shall report that function's coverage as `N/A` and emit a warning instead of guessing.
+
+Source coordinates follow one contract for TypeScript AST spans, parameter-list spans, and parsed Istanbul spans: one-based lines, zero-based columns counted in UTF-16 code units, inclusive starts, and exclusive ends. An unknown Istanbul end column extends to the end of its line. Columns `-1` and `-2`, which V8-based converters report for the LF or CRLF line break just before a line, are read as column `0` of that line.
+
 When Istanbul `fnMap` data is present for a file:
 
 - the analyzer shall first prefer exact body-span agreement between the TypeScript AST method body and the Istanbul function span
 - if exact agreement is absent, the analyzer shall accept a single unambiguous overlapping match when the spans share the same boundary lines but differ in columns, or when one span fully contains the other
-- if no unambiguous match exists, coverage for that function shall be reported as `N/A` and the analyzer shall emit a warning instead of forcing attribution
+- when several entries share the body's boundary lines, the analyzer shall accept one of them only if it is a `loc` span that starts exactly at the body start and ends at or after the body end, no other entry starts at the body start, every other such entry lies strictly inside the body, and no coverage counter starts between the body end and the reported end
+- an entry whose span covers a whole function (see below) and starts before the function's first token describes an enclosing function, such as a class-field initializer, and is never accepted as a containing match
+- if no unambiguous match exists, coverage for that function shall be reported as `N/A` (`fnmap_conflict`) and the analyzer shall emit a warning instead of forcing attribution
+- duplicate entries for one function shall be reduced to a canonical entry independently of report order; generated variant names such as `fn_2` count as their base name, and entries whose merged names otherwise disagree shall not be matched by name
 
-Statement attribution:
+Statement and branch attribution:
 
-- a statement counter belongs to the innermost analyzed function body that contains the counter location
+- a counter is located by its start position; its end may extend past the function body
+- the structural owner of a counter is the innermost analyzed function body that contains its start, according to the TypeScript AST
+- counters inside the parameter list of a function nested in an analyzed body, such as default values, belong to no function body and are excluded
+- the Istanbul owner is the innermost analyzed function, by AST nesting, whose matched `fnMap` span contains the counter start; that span is cut off at the AST body end, and a function without a reliable `fnMap` match uses its AST body
+- a counter is attributed only when both owners agree; otherwise it is contested, credited to no function, and every candidate function reports `N/A` (`counter_conflict`) with a warning, unless it already reports `fnmap_conflict`
+- a function whose `fnMap` match is ambiguous keeps the counters inside its body; they are never passed to an enclosing function
+- an `fnMap` entry whose `decl` and `loc` are the same precise span covers the whole function, as V8-based converters such as v8-to-istanbul report it; when the matched entry of a function is such a span, starts inside the function's own declaration (at or after its first token and before its body), and its merged variants agree on it and on the name, the part before the body is the function's declaration header; such an entry that starts at or after a function's body start belongs to a nested function, such as the synthesized constructor of a returned class expression, and is never matched to it; neither is one that starts before its first token and ends after its last, which belongs to an enclosing function
+- a function without its own `fnMap` entry, such as a computed method that V8-based converters leave unnamed, takes as its whole-function span the single V8 range (type `branch`) that starts inside its declaration and ends where the function ends, or later on its last line (babel-jest maps nothing after a final object member there)
+- a report counts as V8-based when it has V8 ranges (only v8-to-istanbul writes the type `branch`), a function whose whole-function span reaches its last line, or, when every statement counter is a one-line counter from column `0` with a known end (v8-to-istanbul writes nothing else), one that starts on a multi-line body's last line and ends after the body, as for a closing line such as `});`; the latter two recognize a module where no function ran, which has no V8 range; when no such range can be identified there, or the function's `fnMap` entries are ambiguous, a V8 range that starts in the function's declaration header and reaches its body is contested with the enclosing function, any other counter starting there is dropped, and a function with any counter that ran, or with no counter at all where statements are expected, reports `N/A` (`counter_conflict`): a function that ran always has a call count, while an uncalled function has none; counters of a decorator argument (a range that ends before the body, or a function defined there) run when the class is defined and follow the general rules
+- V8-based converters list an uncalled function only in `fnMap`, with `f` 0 and no range; when the function has statements and its whole-function span reaches its last line, that zero call count counts as the function's call-count range (never for an empty function, which has no statements of its own), so a function whose only line counter lies in its declaration header (a Prettier-wrapped arrow body) reports `0%` instead of no coverage; a call count is kept only when merged `fnMap` variants agree on it
+- a function defined in the body of a function that never ran (its own V8 call count is 0) never ran either; without a call count of its own, it takes that zero call count, which V8-based converters cannot report because they never see the nested function
+- in a V8-based report where no counter has hits, as in the report Jest and c8 write for a file no test loaded, nothing in the file ran: every function with statements reports `0%` and every empty function stays structurally covered; Istanbul reports are excluded, because an ignore hint can drop the counters of a function that ran
+- V8-based converters give a line the count of the innermost range that covers all of it; when the last line of a multi-line function continues past the function's range (as in `};`), it keeps the enclosing count, so it counts with the function's own call count, or is dropped when no range over the whole function is reported; this applies in V8-based reports and wherever a function's whole-function span reaches its last line, which marks V8's own range even in a file where nothing ran
+- a counter that starts exactly where that whole-function span starts and lies within it belongs to the function: this is the call count that V8-based converters report as a branch over the whole function, or the line of the declaration; when declaration headers nest, for a function defined in another function's default parameter, it belongs to the one function whose span starts there
+- for any other counter starting in a declaration header, the whole-function span is no evidence; the counter is attributed as if that span did not claim it
+- a counter whose start column is unknown or invalid is attributed by line only when one analyzed body and its ancestors are the only bodies touching those lines, that body strictly spans them, no nested parameter list touches them, and no other counter of the same kind starts on them; such counters are never deduplicated or merged, are contested otherwise, and are dropped when no analyzed body touches their lines
+- a counter whose start is known but whose end line is missing or invalid is attributed by its start line under the same line rule
+- a counter without any usable location makes every function in the file report `N/A` (`counter_conflict`), with one warning for the file; a reversed line range counts as unusable
+- for a function descriptor without nested parameter spans, for example one built outside `parseFileMethods`, default-value branches inside its body are contested
+- when a function descriptor lacks its function span, for example one built outside `parseFileMethods`, and the report is V8-based or matches it to a whole-function span, every function in the file reports `counter_conflict`: the rules for those spans need every function's span (in a V8 report in which nothing ran, every function with statements still reports `0%`)
 - statement coverage is the fraction of attributable statements whose hit count is greater than `0`
-
-Branch attribution:
-
-- a branch counter belongs to the innermost analyzed function body that contains the branch location
 - branch coverage is the fraction of attributable branch outcomes whose hit count is greater than `0`
 
 The reported function coverage shall be defined as:
@@ -196,6 +218,7 @@ Unknown coverage includes cases such as:
 - missing coverage report
 - analyzed file not present in the report
 - multiple coverage records matching the analyzed file by suffix fallback
+- ambiguous `fnMap` data or contested statement and branch counters
 - missing or unusable statement or branch attribution for a function that should have such coverage data
 - any zero-unit attribution where the analyzer cannot prove structural non-applicability
 
