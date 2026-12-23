@@ -153,6 +153,11 @@ Cyclomatic complexity shall start at `1` and increment for:
 
 Nested functions and class bodies shall not contribute to the enclosing function's complexity.
 
+The function body is the measurement boundary for complexity, as it is for coverage (Section 8):
+
+- default values in a parameter list, simple or destructured, shall not contribute, and neither shall decision points inside their initializers, such as the `??` in `(a = x ?? y) => a`
+- a destructuring default inside a function body adds no complexity by itself; decision points inside its initializer contribute normally, so `const { a = x ?? y } = input` adds one, for `??`
+
 ## 8. Coverage Attribution
 
 Coverage shall be attributed by matching the analyzed source file to an Istanbul coverage record and assigning statement and branch counters to function bodies.
@@ -176,7 +181,9 @@ Statement and branch attribution:
 
 - a counter is located by its start position; its end may extend past the function body
 - the structural owner of a counter is the innermost analyzed function body that contains its start, according to the TypeScript AST
-- counters inside the parameter list of a function nested in an analyzed body, such as default values, belong to no function body and are excluded
+- the function body is the measurement boundary: counters that start in a parameter list, such as those of default values and of decision points inside their initializers, are excluded from the coverage of the declaring function and of every enclosing function; this applies to simple and destructured defaults, whether or not the default was used, so `100%` function coverage does not show that parameter defaults were exercised
+- a function analyzed on its own that is defined inside a parameter initializer keeps its own counters, including its V8 call count, and destructuring defaults inside a function body count for that body
+- the boundary does not change how ambiguity is handled: a parameter-list counter that the rules below find contested still makes its candidate functions report `N/A` with a warning
 - the Istanbul owner is the innermost analyzed function, by AST nesting, whose matched `fnMap` span contains the counter start; that span is cut off at the AST body end, and a function without a reliable `fnMap` match uses its AST body
 - a counter is attributed only when both owners agree; otherwise it is contested, credited to no function, and every candidate function reports `N/A` (`counter_conflict`) with a warning, unless it already reports `fnmap_conflict`
 - a function whose `fnMap` match is ambiguous keeps the counters inside its body; they are never passed to an enclosing function
@@ -234,6 +241,8 @@ For functions with known coverage:
 `CRAP = CC^2 * (1 - coverage)^3 + CC`
 
 Where `coverage` is the normalized function coverage fraction in the range `0.0..1.0`, as defined in Section 8.
+
+Invocation counts have no independent influence on the score. A counter is either hit or not; how often it was hit does not matter. Functions with identical complexity and identical body coverage therefore always have identical CRAP scores. The rules in Section 8 that use a function's zero V8 call count only establish its coverage.
 
 ## 10. Report
 
