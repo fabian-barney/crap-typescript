@@ -4,7 +4,7 @@ import { digest } from "./release-artifacts.mjs";
 const ATTEMPTS = 60;
 const waitForPropagation = () => new Promise((resolve) => setTimeout(resolve, 10000));
 
-// npm 12 installs from the full package document, other clients from the abbreviated one. The registry caches both
+// npm installs from the full package document, but other clients can use the abbreviated one. The registry caches both
 // separately, so a version can be visible in one and still missing in the other.
 const INSTALL_DOCUMENTS = ["application/json", "application/vnd.npm.install-v1+json"];
 
