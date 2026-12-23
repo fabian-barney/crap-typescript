@@ -871,6 +871,104 @@
           "unknownReason": null
         }
       ]
+    },
+    {
+      "name": "Jest v8 coverage of nested functions with wrapped declaration headers",
+      "fixture": "compatibility-matrix/jest-v8-nested-header-lines",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and coverageProvider v8. Each enclosing function except label defines a nested function whose declaration header wraps over several lines; label's nested method has a computed name. A line counts with the innermost range that covers all of it, so a wrapped header line that ends within the nested function's range carries that function's count (0 when it never ran); it is no evidence about the enclosing function and is dropped. A header line that continues past the nested function's range carries the enclosing count and stays with the enclosing function; a line inside a parameter list is excluded as before, and ranges in a header keep their owner.",
+        "register: complexity 1; lines 1, 2 and 10-12 ran (5/5); header lines 3-4 of untouched (0 hits) are dropped; call count 1/1 -> 100%; CRAP 1, as with the Istanbul provider. Before #259: 5/7 = 71.4%, CRAP 1.023.",
+        "untouched: complexity 2, never called; body lines 5-8 have 0 hits; line 9 '  };' continues past its range (9:3) and is dropped without a call-count range; zero fnMap call count -> 0%; CRAP 4 + 2 = 6.",
+        "track: complexity 1; lines 14, 15 and 22-24 (5/5); the hit header lines 16-17 of onEvent are dropped -> 100%; CRAP 1. onEvent: complexity 2; lines 18-20 and its closing line 21 with its call count 1 (4/4); call count 1/1, V8 reports no range for the implicit else -> 100%; CRAP 2.",
+        "pick: complexity 2; lines 26, 27, 30 and 31-35, of which 32-33 did not run (6/8): header line 28 carries add's count 0 and is dropped, line 29 lies in add's parameter list, and line 30 continues past add's range (30:27) with pick's own count 1; branches: call count 1/1, the untaken if block 0/1 -> 50%; CRAP 4 * 0.125 + 2 = 2.5. Before #259: statements 6/9, the same 50%.",
+        "add: complexity 1, never called; no line of its own, because its expression body shares line 30 with its header; zero fnMap call count -> 0%; CRAP 2.",
+        "format: complexity 1; lines 37, 38, 43 and 44 (4/4); header lines 39-40 of the nested function declaration describe (0 hits) are dropped -> 100%; CRAP 1. Before #259: 4/6 = 66.7%, CRAP 1.037. describe: complexity 2, never called; lines 41-42 have 0 hits; zero call count -> 0%; CRAP 6.",
+        "outer: complexity 1; lines 46, 47 and 56-58 (5/5): header line 48 is dropped, line 56 continues past inner's range (56:31) with outer's count 1, and lines 49 and 55 lie in inner's parameter list -> 100%; CRAP 1. inner: complexity 1; no line of its own; call count 1/1 -> 100%; CRAP 1.",
+        "choose is defined in inner's default parameter and keeps its own lines although they lie in inner's header: lines 50-53 and its closing line 54 with its call count 1 (3/5); branches: call count 1/1, the untaken if block 0/1 -> 50%; CRAP 2.5.",
+        "label: complexity 1, as the ternary of a computed member name counts for no function; lines 60-62 and 65-67 (6/6), where line 62 starts before the computed method's range, which starts at '[' (62:4); branches: call count 1/1 and the untaken \"no\" range 62:18-62:24 (0) -> 50%; CRAP 0.125 + 1 = 1.125, as with the Istanbul provider. That range starts in the computed method's header but belongs to label, which evaluates the name; an earlier revision of #259 dropped it and gave 100%, CRAP 1.",
+        "handlers[flag ? \"yes\" : \"no\"]: complexity 1; line 63 and its closing line 64 with its call count 1 (2/2); call count 1/1 -> 100%; CRAP 1."
+      ],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "register",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "untouched",
+          "coverage": 0,
+          "crapScore": 6,
+          "unknownReason": null
+        },
+        {
+          "name": "track",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "onEvent",
+          "coverage": 100,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "pick",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "add",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        },
+        {
+          "name": "format",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "describe",
+          "coverage": 0,
+          "crapScore": 6,
+          "unknownReason": null
+        },
+        {
+          "name": "outer",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "inner",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "choose",
+          "coverage": 50,
+          "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "label",
+          "coverage": 50,
+          "crapScore": 1.125,
+          "unknownReason": null
+        },
+        {
+          "name": "handlers[flag ? \"yes\" : \"no\"]",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        }
+      ]
     }
   ]
 }

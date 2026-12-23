@@ -366,7 +366,7 @@ function attributeCounters(methods: AttributedMethod[], fileCoverage: FileCovera
   };
 
   for (const statement of fileCoverage.statements) {
-    const ownership = preciseCounterOwnership(methods, statement.span, undefined);
+    const ownership = preciseCounterOwnership(methods, statement.span, "statement");
     applyOwnership(attribution, ownership, (owner) => {
       const counted = countedStatement(methods[owner]!, statement);
       if (counted) {
@@ -375,7 +375,7 @@ function attributeCounters(methods: AttributedMethod[], fileCoverage: FileCovera
     });
   }
   for (const branch of fileCoverage.branches) {
-    const ownership = preciseCounterOwnership(methods, branch.span, branch.kind);
+    const ownership = preciseCounterOwnership(methods, branch.span, { branchKind: branch.kind });
     applyOwnership(attribution, ownership, (owner) => attribution.branches[owner]!.push(branch));
   }
   attributeUncertainCounters(methods, fileCoverage, attribution);

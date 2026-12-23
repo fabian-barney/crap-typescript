@@ -21,6 +21,9 @@ export interface OwnershipMethod {
   unidentifiedHeader?: SourceSpan | undefined;
 }
 
+/** A statement counter, or a branch counter with the Istanbul branch type when the report gives one. */
+export type CounterKind = "statement" | { branchKind: string | undefined };
+
 export type CounterOwnership =
   | { kind: "owned"; owner: number }
   | { kind: "dropped" }
@@ -49,8 +52,9 @@ export const V8_RANGE_KIND = "branch";
 export function preciseCounterOwnership(
   methods: OwnershipMethod[],
   span: SourceSpan,
-  branchKind: string | undefined
+  counter: CounterKind
 ): CounterOwnership {
+  const branchKind = counter === "statement" ? undefined : counter.branchKind;
   const start = spanStart(span);
   const headerMethods = methodIndices(methods, (method) => isInDeclarationHeader(method, start));
   const entryOwner = declarationEntryOwner(methods, headerMethods, span);
@@ -64,6 +68,9 @@ export function preciseCounterOwnership(
   const headerClaim = unidentifiedHeaderClaim(methods, span, branchKind, structural);
   if (headerClaim !== null) {
     return headerClaim;
+  }
+  if (isNestedHeaderStatement(methods, headerMethods, span, counter, structural)) {
+    return DROPPED;
   }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
   const istanbulCandidates = methodIndices(
@@ -93,12 +100,42 @@ export function impreciseCounterOwnership(
 }
 
 function isInDeclarationHeader(method: OwnershipMethod, start: SourcePosition): boolean {
+  const header = declarationHeaderOf(method);
+  return header !== undefined && spanContainsPosition(header, start);
+}
+
+function declarationHeaderOf(method: OwnershipMethod): SourceSpan | undefined {
   const span = method.wholeFunctionSpan;
-  if (span === undefined) {
+  return span && { ...span, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
+}
+
+/**
+ * V8-based converters give a line the count of the innermost range that covers all of it. A wrapped header line of a
+ * function nested in an analyzed body that ends within the nested function's range therefore carries that function's
+ * call count: its statement counter is no evidence about the enclosing function and is dropped, as the header lines of
+ * a function that is not nested are. A line that continues past the nested function's range carries the enclosing count
+ * and keeps the normal rules. So do ranges, as the enclosing function evaluates a computed member name, and the
+ * counters of a function defined in the header, in a default parameter say.
+ */
+function isNestedHeaderStatement(
+  methods: OwnershipMethod[],
+  headerMethods: number[],
+  span: SourceSpan,
+  counter: CounterKind,
+  structural: Exclude<StructuralOwner, { kind: "parameter" }>
+): boolean {
+  if (counter !== "statement" || structural.kind !== "method") {
     return false;
   }
-  const header = { ...span, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
-  return spanContainsPosition(header, start);
+  const ownerBody = methods[structural.index]!.bodySpan;
+  return headerMethods.some((index) => {
+    const method = methods[index]!;
+    return !spanContains(declarationHeaderOf(method)!, ownerBody) && endsWithin(span, method.wholeFunctionSpan!);
+  });
+}
+
+function endsWithin(span: SourceSpan, range: SourceSpan): boolean {
+  return comparePosition(span.endLine, span.endColumn, range.endLine, range.endColumn) <= 0;
 }
 
 /**
