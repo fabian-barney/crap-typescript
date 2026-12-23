@@ -437,6 +437,137 @@
       ]
     },
     {
+      "name": "parameter defaults outside the function-body boundary",
+      "fixture": "compatibility-matrix/parameter-defaults",
+      "notes": [
+        "Real output of Jest 30 with ts-jest and the default Babel (Istanbul) provider. The function body is the measurement boundary (#255): a default value in a parameter list adds no complexity, and its default-arg counter counts neither for the declaring function nor for an enclosing one.",
+        "Top-level and child functions: complexity 1; their one return statement ran (1/1); no branch in the body -> 100%; CRAP 1, whether the default was used (default-arg [1]) or not ([0]).",
+        "Parents of an arrow child: complexity 1; statements 2/2 (the child's declaration and the return). Parents of a function-declaration child: complexity 1; statements 1/1 (the return). No branch of their own -> 100%; CRAP 1.",
+        "destructuredInBody: complexity 1; statements 2/2; the unused default lies in the body, so its default-arg [0] counts: branches 0/1 -> 0%; CRAP 1 * 1 + 1 = 2. This difference is accepted."
+      ],
+      "expectedWarnings": [],
+      "expectedThresholdExceeded": false,
+      "expectedMetrics": [
+        {
+          "name": "simpleUsed",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "simpleUnused",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUsed",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUnused",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "simpleUsedParent",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "simpleUsedChild",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "simpleUnusedParent",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "simpleUnusedChild",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUsedParent",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUsedChild",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUnusedParent",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredUnusedChild",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "structural_na",
+          "coverage": 100,
+          "crapScore": 1,
+          "unknownReason": null
+        },
+        {
+          "name": "destructuredInBody",
+          "complexity": 1,
+          "statementCoverage": 100,
+          "branchStatus": "measured",
+          "coverage": 0,
+          "crapScore": 2,
+          "unknownReason": null
+        }
+      ]
+    },
+    {
       "name": "unknown start column on a line with another statement",
       "fixture": "compatibility-matrix/null-start-column",
       "notes": [

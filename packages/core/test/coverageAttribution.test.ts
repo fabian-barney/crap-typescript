@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { analyzeProject } from "../src/analyzeProject";
 import type { FileCoverage, FunctionCoverageUnit } from "../src/coverageUnits";
+import { calculateCrapScore } from "../src/crapScore";
 import { coverageForMethods, parseCoverageReport } from "../src/istanbul";
 import { parseFileMethods } from "../src/parser";
 import { MAX_COLUMN } from "../src/sourceSpans";
@@ -162,6 +163,45 @@ describe("counter ownership", () => {
     ]);
   });
 
+  it("excludes decision points in parameter initializers from the declaring and the enclosing function", async () => {
+    const source = `export function outer(count = LIMIT ?? 5): number {
+  const inner = (size = count ? 1 : 2): number => size;
+  return inner();
+}
+`;
+    const methods = await parseSource(source);
+    const at = (line: number, text: string): SourceSpan => {
+      const startColumn = source.split("\n")[line - 1]!.indexOf(text);
+      return { startLine: line, startColumn, endLine: line, endColumn: startColumn + text.length };
+    };
+
+    const coverage = coverageForMethods(methods, {
+      functions: [],
+      statements: [
+        { span: at(2, "(size = count ? 1 : 2): number => size"), hits: 1 },
+        { span: at(2, "size;"), hits: 1 },
+        { span: at(3, "return inner();"), hits: 1 }
+      ],
+      branches: [
+        { span: at(1, "count = LIMIT ?? 5"), hits: [1], kind: "default-arg" },
+        { span: at(1, "LIMIT ?? 5"), hits: [1, 0], kind: "binary-expr" },
+        { span: at(2, "size = count ? 1 : 2"), hits: [1], kind: "default-arg" },
+        { span: at(2, "count ? 1 : 2"), hits: [1, 0], kind: "cond-expr" }
+      ]
+    });
+
+    expect(
+      methods.map((method, index) => [
+        method.displayName,
+        coverage[index]!.statementCoverage.percent,
+        coverage[index]!.branchCoverage.status
+      ])
+    ).toEqual([
+      ["outer", 100, "structural_na"],
+      ["inner", 100, "structural_na"]
+    ]);
+  });
+
   it("contests a counter the AST places outside every body but a drifted fnMap span claims", async () => {
     const source = `export function scaled(value: number, factor = 2): number {
   return value * factor;
@@ -232,6 +272,41 @@ describe("counter ownership", () => {
     expect(nestedParameterSpans).toHaveLength(1);
     expect(reasons([parsed!], fileCoverage)).toEqual([100]);
     expect(reasons([withoutParameterSpans], fileCoverage)).toEqual(["counter_conflict"]);
+  });
+});
+
+describe("invocation counts", () => {
+  // The counters are those Jest's Istanbul provider reports for each execution on its own.
+  it.each([
+    { execution: "f(1) once", calls: 1, defaultHits: 0 },
+    { execution: "f() once", calls: 1, defaultHits: 1 },
+    { execution: "f(1) 100 times", calls: 100, defaultHits: 0 }
+  ])("have no influence on the score of a function run as $execution", async ({ calls, defaultHits }) => {
+    const [method] = await parseSource(`export function f(a = 1): number {
+  return a > 0 ? 1 : 0;
+}
+`);
+
+    const [coverage] = coverageForMethods([method!], {
+      functions: [
+        { span: { startLine: 1, startColumn: 23, endLine: 3, endColumn: 1 }, name: "f", spanSource: "loc", hits: calls }
+      ],
+      statements: [
+        { span: { startLine: 1, startColumn: 0, endLine: 1, endColumn: 16 }, hits: 1 },
+        { span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 23 }, hits: calls }
+      ],
+      branches: [
+        { span: { startLine: 1, startColumn: 18, endLine: 1, endColumn: 23 }, hits: [defaultHits], kind: "default-arg" },
+        { span: { startLine: 2, startColumn: 9, endLine: 2, endColumn: 22 }, hits: [calls, 0], kind: "cond-expr" }
+      ]
+    });
+
+    expect({
+      complexity: method!.complexity,
+      statements: coverage!.statementCoverage.percent,
+      branches: coverage!.branchCoverage.percent,
+      crapScore: calculateCrapScore(method!.complexity, coverage!.coverage.percent)
+    }).toEqual({ complexity: 2, statements: 100, branches: 50, crapScore: 2.5 });
   });
 });
 
