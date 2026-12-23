@@ -6,6 +6,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 ### Fixed
 
 - Attribute coverage to one-line functions whose Istanbul span ends past the body, through trailing
@@ -42,6 +44,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   that starts before the function and ends after it, as an enclosing function's entry does, is never matched to
   that function. A V8 report of a module where no function ran is still recognized as one when it has a named
   function or a closing line such as `});` (#254).
+- Refresh compatible development dependencies, including Vitest and coverage-v8 5.1.2, Vite 8.4.4, rolldown 1.5.1,
+  ESLint 10.17.0, typescript-eslint 8.76.0, and Prettier 3.10.3 (#248, #252).
+- Update the build and release toolchain to npm 12.2.3 and Node.js 22.24.0, 24.24.0, and 26.15.1 (#248, #252).
 
 ### Added
 
