@@ -56,3 +56,12 @@ export function outer(): number {
   ): number => options.choose();
   return inner();
 }
+
+export function label(flag: boolean): string {
+  const handlers: Record<string, () => string> = {
+    [flag ? "yes" : "no"](): string {
+      return "handled";
+    },
+  };
+  return Object.values(handlers)[0]!();
+}

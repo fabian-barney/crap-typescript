@@ -1301,6 +1301,38 @@ export class Deco {
       expect(statementPercents(methods, coverage)).toEqual([100, null, 60]);
       expect(reasons(methods, coverage)).toEqual([100, 100, 50]);
     });
+
+    it("keeps a range in a nested method's computed name with the enclosing function", async () => {
+      const source = `export function label(flag: boolean): string {
+  const handlers: Record<string, () => string> = {
+    [flag ? "yes" : "no"](): string {
+      return "handled";
+    },
+  };
+  return Object.values(handlers)[0]!();
+}
+`;
+      const methods = await parseSource(source);
+      const labelSpan = { startLine: 1, startColumn: 0, endLine: 8, endColumn: 1 };
+      const methodSpan = { startLine: 3, startColumn: 4, endLine: 5, endColumn: 5 };
+      expect(methods.map((method) => method.functionSpan)).toEqual([labelSpan, methodSpan]);
+
+      // V8's range of the computed method starts at "[", but label evaluates the name: the untaken "no" is its own.
+      expect(
+        reasons(methods, {
+          functions: [
+            { name: "label", span: labelSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+            { name: "handlers", span: methodSpan, spanSource: "loc", wholeFunction: true, hits: 1 }
+          ],
+          statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1]),
+          branches: [
+            { span: labelSpan, hits: [1], kind: "branch" },
+            { span: { startLine: 3, startColumn: 18, endLine: 3, endColumn: 24 }, hits: [0], kind: "branch" },
+            { span: methodSpan, hits: [1], kind: "branch" }
+          ]
+        })
+      ).toEqual([50, 100]);
+    });
   });
 
   it("leaves the ranges of a decorator argument out of an unidentified header's claim", async () => {

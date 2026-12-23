@@ -876,7 +876,7 @@
       "name": "Jest v8 coverage of nested functions with wrapped declaration headers",
       "fixture": "compatibility-matrix/jest-v8-nested-header-lines",
       "notes": [
-        "Real output of Jest 30 with ts-jest and coverageProvider v8. Each enclosing function defines a nested function whose declaration header wraps over several lines. A line counts with the innermost range that covers all of it, so a wrapped header line carries the nested function's count (0 when it never ran), or the enclosing count when the line continues past the header. Such a line is no evidence about the enclosing function and is dropped; a line inside a parameter list is excluded as before.",
+        "Real output of Jest 30 with ts-jest and coverageProvider v8. Each enclosing function defines a nested function whose declaration header wraps over several lines. A line counts with the innermost range that covers all of it, so a wrapped header line carries the nested function's count (0 when it never ran), or the enclosing count when the line continues past the nested function's range. Such a line is no evidence about the enclosing function and is dropped; a line inside a parameter list is excluded as before. Ranges in a header keep their owner.",
         "register: complexity 1; lines 1, 2 and 10-12 ran (5/5); header lines 3-4 of untouched (0 hits) are dropped; call count 1/1 -> 100%; CRAP 1, as with the Istanbul provider. Before #259: 5/7 = 71.4%, CRAP 1.023.",
         "untouched: complexity 2, never called; body lines 5-8 have 0 hits; line 9 '  };' continues past its range (9:3) and is dropped without a call-count range; zero fnMap call count -> 0%; CRAP 4 + 2 = 6.",
         "track: complexity 1; lines 14, 15 and 22-24 (5/5); the hit header lines 16-17 of onEvent are dropped -> 100%; CRAP 1. onEvent: complexity 2; lines 18-20 and its closing line 21 with its call count 1 (4/4); call count 1/1, V8 reports no range for the implicit else -> 100%; CRAP 2.",
@@ -884,7 +884,9 @@
         "add: complexity 1, never called; no line of its own, because its expression body shares line 30 with its header; zero fnMap call count -> 0%; CRAP 2.",
         "format: complexity 1; lines 37, 38, 43 and 44 (4/4); header lines 39-40 of the nested function declaration describe (0 hits) are dropped -> 100%; CRAP 1. Before #259: 4/6 = 66.7%, CRAP 1.037. describe: complexity 2, never called; lines 41-42 have 0 hits; zero call count -> 0%; CRAP 6.",
         "outer: complexity 1; lines 46, 47, 57 and 58 (4/4); lines 48 and 56 of inner's header are dropped and lines 49 and 55 lie in inner's parameter list -> 100%; CRAP 1. inner: complexity 1; no line of its own; call count 1/1 -> 100%; CRAP 1.",
-        "choose is defined in inner's default parameter and keeps its own lines although they lie in inner's header: lines 50-53 and its closing line 54 with its call count 1 (3/5); branches: call count 1/1, the untaken if block 0/1 -> 50%; CRAP 2.5."
+        "choose is defined in inner's default parameter and keeps its own lines although they lie in inner's header: lines 50-53 and its closing line 54 with its call count 1 (3/5); branches: call count 1/1, the untaken if block 0/1 -> 50%; CRAP 2.5.",
+        "label: complexity 1, as the ternary of a computed member name counts for no function; lines 60-62 and 65-67 (6/6), where line 62 starts before the computed method's range, which starts at '[' (62:4); branches: call count 1/1 and the untaken \"no\" range 62:18-62:24 (0) -> 50%; CRAP 0.125 + 1 = 1.125, as with the Istanbul provider. That range starts in the computed method's header but belongs to label, which evaluates the name; an earlier revision of #259 dropped it and gave 100%, CRAP 1.",
+        "handlers[flag ? \"yes\" : \"no\"]: complexity 1; line 63 and its closing line 64 with its call count 1 (2/2); call count 1/1 -> 100%; CRAP 1."
       ],
       "expectedThresholdExceeded": false,
       "expectedMetrics": [
@@ -952,6 +954,18 @@
           "name": "choose",
           "coverage": 50,
           "crapScore": 2.5,
+          "unknownReason": null
+        },
+        {
+          "name": "label",
+          "coverage": 50,
+          "crapScore": 1.125,
+          "unknownReason": null
+        },
+        {
+          "name": "handlers[flag ? \"yes\" : \"no\"]",
+          "coverage": 100,
+          "crapScore": 1,
           "unknownReason": null
         }
       ]
