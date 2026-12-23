@@ -29,8 +29,8 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   by line only when that is unambiguous (#254).
 - Select the canonical entry of duplicate `fnMap` entries independently of report order (#254).
 - Read columns `-1` and `-2` from V8-based converters (the LF or CRLF line break before a line) as the start of
-  that line, and locate counters without a usable end line by their start line instead of making the whole file
-  `N/A` (#254).
+  that line, and locate counters without a usable end line by their start line. Statement counters of both kinds
+  were dropped, which could report too high coverage (#254).
 - Recognize `fnMap` spans that cover the whole function, as Jest's `v8` provider and c8 report them, so their
   functions keep numeric scores under the new attribution rules. Computed methods without `fnMap` entries are
   measured from their V8 call-count range instead of an enclosing initializer span; when that range cannot be
