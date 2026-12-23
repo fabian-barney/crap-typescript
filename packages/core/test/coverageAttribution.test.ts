@@ -1317,21 +1317,20 @@ export class Deco {
       const methodSpan = { startLine: 3, startColumn: 4, endLine: 5, endColumn: 5 };
       expect(methods.map((method) => method.functionSpan)).toEqual([labelSpan, methodSpan]);
 
+      const report = (nameRange: FileCoverage["branches"][number]): FileCoverage => ({
+        functions: [
+          { name: "label", span: labelSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
+          { name: "handlers", span: methodSpan, spanSource: "loc", wholeFunction: true, hits: 1 }
+        ],
+        statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1]),
+        branches: [{ span: labelSpan, hits: [1], kind: "branch" }, nameRange, { span: methodSpan, hits: [1], kind: "branch" }]
+      });
+      const nameSpan = { startLine: 3, startColumn: 18, endLine: 3, endColumn: 24 };
+
       // V8's range of the computed method starts at "[", but label evaluates the name: the untaken "no" is its own.
-      expect(
-        reasons(methods, {
-          functions: [
-            { name: "label", span: labelSpan, spanSource: "loc", wholeFunction: true, hits: 1 },
-            { name: "handlers", span: methodSpan, spanSource: "loc", wholeFunction: true, hits: 1 }
-          ],
-          statements: v8LineStatements(source, [1, 1, 1, 1, 1, 1, 1, 1]),
-          branches: [
-            { span: labelSpan, hits: [1], kind: "branch" },
-            { span: { startLine: 3, startColumn: 18, endLine: 3, endColumn: 24 }, hits: [0], kind: "branch" },
-            { span: methodSpan, hits: [1], kind: "branch" }
-          ]
-        })
-      ).toEqual([50, 100]);
+      expect(reasons(methods, report({ span: nameSpan, hits: [0], kind: "branch" }))).toEqual([50, 100]);
+      // A branch whose report entry gives no type is still a branch, not a header line.
+      expect(reasons(methods, report({ span: nameSpan, hits: [0] }))).toEqual([50, 100]);
     });
   });
 

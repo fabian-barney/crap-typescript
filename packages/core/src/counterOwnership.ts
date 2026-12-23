@@ -21,6 +21,9 @@ export interface OwnershipMethod {
   unidentifiedHeader?: SourceSpan | undefined;
 }
 
+/** A statement counter, or a branch counter with the Istanbul branch type when the report gives one. */
+export type CounterKind = "statement" | { branchKind: string | undefined };
+
 export type CounterOwnership =
   | { kind: "owned"; owner: number }
   | { kind: "dropped" }
@@ -49,8 +52,9 @@ export const V8_RANGE_KIND = "branch";
 export function preciseCounterOwnership(
   methods: OwnershipMethod[],
   span: SourceSpan,
-  branchKind: string | undefined
+  counter: CounterKind
 ): CounterOwnership {
+  const branchKind = counter === "statement" ? undefined : counter.branchKind;
   const start = spanStart(span);
   const headerMethods = methodIndices(methods, (method) => isInDeclarationHeader(method, start));
   const entryOwner = declarationEntryOwner(methods, headerMethods, span);
@@ -65,7 +69,7 @@ export function preciseCounterOwnership(
   if (headerClaim !== null) {
     return headerClaim;
   }
-  if (isNestedHeaderStatement(methods, headerMethods, branchKind, structural)) {
+  if (isNestedHeaderStatement(methods, headerMethods, counter, structural)) {
     return DROPPED;
   }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
@@ -116,10 +120,10 @@ function declarationHeaderOf(method: OwnershipMethod): SourceSpan | undefined {
 function isNestedHeaderStatement(
   methods: OwnershipMethod[],
   headerMethods: number[],
-  branchKind: string | undefined,
+  counter: CounterKind,
   structural: Exclude<StructuralOwner, { kind: "parameter" }>
 ): boolean {
-  if (branchKind !== undefined || structural.kind !== "method") {
+  if (counter !== "statement" || structural.kind !== "method") {
     return false;
   }
   const ownerBody = methods[structural.index]!.bodySpan;
