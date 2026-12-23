@@ -13,6 +13,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
   `N/A` (#250, #254).
 - Stop passing the counters of a function with ambiguous `fnMap` data to its enclosing function, which
   could lower the parent's coverage and raise its CRAP score (#254).
+- Stop crediting the wrapped declaration-header lines of a nested function to its enclosing function in
+  V8-based reports (Jest's `v8` provider, c8); they lowered the enclosing function's coverage when the nested
+  function never ran (#259).
 
 ### Changed
 

@@ -65,6 +65,9 @@ export function preciseCounterOwnership(
   if (headerClaim !== null) {
     return headerClaim;
   }
+  if (isInNestedHeader(methods, headerMethods, structural)) {
+    return DROPPED;
+  }
   // A whole-function span covers its own declaration header, so it is no evidence about other counters there.
   const istanbulCandidates = methodIndices(
     methods,
@@ -93,12 +96,33 @@ export function impreciseCounterOwnership(
 }
 
 function isInDeclarationHeader(method: OwnershipMethod, start: SourcePosition): boolean {
+  const header = declarationHeaderOf(method);
+  return header !== undefined && spanContainsPosition(header, start);
+}
+
+function declarationHeaderOf(method: OwnershipMethod): SourceSpan | undefined {
   const span = method.wholeFunctionSpan;
-  if (span === undefined) {
+  return span && { ...span, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
+}
+
+/**
+ * A counter other than its call count that starts in the declaration header of a function nested in an analyzed body is
+ * no evidence about the enclosing function, which has no code there. V8-based converters give a line the count of the
+ * innermost range that covers all of it, so a wrapped header line carries the nested function's call count, or the
+ * enclosing count when the line continues past the header. Such a counter is dropped, as the header lines of a function
+ * that is not nested are. A counter of a function defined in the header, in a default parameter say, keeps the normal
+ * rules.
+ */
+function isInNestedHeader(
+  methods: OwnershipMethod[],
+  headerMethods: number[],
+  structural: Exclude<StructuralOwner, { kind: "parameter" }>
+): boolean {
+  if (structural.kind !== "method") {
     return false;
   }
-  const header = { ...span, endLine: method.bodySpan.startLine, endColumn: method.bodySpan.startColumn };
-  return spanContainsPosition(header, start);
+  const ownerBody = methods[structural.index]!.bodySpan;
+  return headerMethods.some((index) => !spanContains(declarationHeaderOf(methods[index]!)!, ownerBody));
 }
 
 /**
