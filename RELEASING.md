@@ -122,6 +122,9 @@ and npm's separate install-metadata representation, and the smoke install revali
 Verification retries missing metadata,
 missing provenance, rate limits, and temporary server failures up to 60 times at ten-second
 intervals per package. Integrity mismatches and permanent permission errors fail immediately.
+npm's servers can still disagree after that, so the registry smoke test repeats `npm install` and
+`npm audit signatures` within the same limits while npm reports that a version of this release does not exist.
+Any other npm error fails immediately.
 
 If all four uploads succeeded but only this read-side propagation check failed, recovery
 may finish verification without republishing: download the original draft assets, verify

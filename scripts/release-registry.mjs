@@ -1,10 +1,13 @@
 import { jsonRequest } from "./release-lib.mjs";
 import { digest } from "./release-artifacts.mjs";
 
+const ATTEMPTS = 60;
+const waitForPropagation = () => new Promise((resolve) => setTimeout(resolve, 10000));
+
 export async function verifyPublishedPackage(pkg, bytes, {
   request = jsonRequest,
-  attempts = 60,
-  pause = () => new Promise((resolve) => setTimeout(resolve, 10000))
+  attempts = ATTEMPTS,
+  pause = waitForPropagation
 } = {}) {
   const expected = `sha512-${digest(bytes, "sha512", "base64")}`;
   // Match npm's canonical scoped-package URL and its separate install-metadata representation.
@@ -36,4 +39,24 @@ export async function verifyPublishedPackage(pkg, bytes, {
     if (attempt + 1 < attempts) await pause();
   }
   throw new Error(`Timed out waiting for npm metadata and provenance: ${pkg.name}@${pkg.version}`);
+}
+
+// npm's servers can disagree for a while after a publication, so an npm command can miss a version that an earlier
+// request already returned. Only that error, for a version of this release, is retried.
+export async function runWhenPublished(run, manifests, { attempts = ATTEMPTS, pause = waitForPropagation } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run();
+    } catch (error) {
+      if (attempt >= attempts || !isUnpropagatedVersion(error, manifests)) throw error;
+    }
+    console.log(`npm does not serve every released version yet (attempt ${attempt} of ${attempts})`);
+    await pause();
+  }
+}
+
+function isUnpropagatedVersion(error, manifests) {
+  const output = String(error.stderr ?? "");
+  return /^npm (?:error|ERR!) code ETARGET\r?$/m.test(output) && manifests.some((pkg) =>
+    ["", "^"].some((range) => output.includes(`No matching version found for ${pkg.name}@${range}${pkg.version}.`)));
 }

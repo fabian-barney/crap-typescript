@@ -6,6 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { archiveName, packages, readJson } from "./release-lib.mjs";
 import { npm, verifyManifest } from "./release-artifacts.mjs";
+import { runWhenPublished } from "./release-registry.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -130,7 +131,19 @@ function verifyCli(directory) {
   execute(directory, [...command, "--format", "json", "--threshold", "999", ...sourceFiles], "cli-pass");
 }
 
-function verifyConsumer(runner, vitestVersion) {
+function npmInConsumer(directory, args) {
+  if (!values.registry) return npm(args, { cwd: directory, stdio: "inherit" });
+  return runWhenPublished(() => {
+    try {
+      return npm(args, { cwd: directory, stdio: ["inherit", "inherit", "pipe"] });
+    } catch (error) {
+      process.stderr.write(error.stderr ?? "");
+      throw error;
+    }
+  }, manifests);
+}
+
+async function verifyConsumer(runner, vitestVersion) {
   const temporaryRoot = path.resolve(tmpdir());
   const directory = mkdtempSync(path.join(temporaryRoot, "crap-release-smoke-"));
   try {
@@ -146,25 +159,22 @@ function verifyConsumer(runner, vitestVersion) {
     const dependencies = manifests.map((pkg) =>
       values.registry ? `${pkg.name}@${pkg.version}` : path.join(artifactDirectory, archiveName(pkg))
     );
-    npm(
-      [
-        "install",
-        "--prefer-online",
-        "--ignore-scripts",
-        "--strict-peer-deps",
-        "--engine-strict",
-        "--no-audit",
-        "--no-fund",
-        ...dependencies,
-        `vitest@${vitestVersion}`,
-        `@vitest/coverage-v8@${vitestVersion}`,
-        `vite@${lockedVersion("vite")}`,
-        `jest@${lockedVersion("jest")}`,
-        `ts-jest@${lockedVersion("ts-jest")}`,
-        `typescript@${lockedVersion("typescript")}`
-      ],
-      { cwd: directory, stdio: "inherit" }
-    );
+    await npmInConsumer(directory, [
+      "install",
+      "--prefer-online",
+      "--ignore-scripts",
+      "--strict-peer-deps",
+      "--engine-strict",
+      "--no-audit",
+      "--no-fund",
+      ...dependencies,
+      `vitest@${vitestVersion}`,
+      `@vitest/coverage-v8@${vitestVersion}`,
+      `vite@${lockedVersion("vite")}`,
+      `jest@${lockedVersion("jest")}`,
+      `ts-jest@${lockedVersion("ts-jest")}`,
+      `typescript@${lockedVersion("typescript")}`
+    ]);
     for (const name of ["vitest", "@vitest/coverage-v8"]) {
       const installed = JSON.parse(readFileSync(path.join(directory, "node_modules", name, "package.json"), "utf8"));
       assert.equal(installed.version, vitestVersion);
@@ -176,7 +186,7 @@ function verifyConsumer(runner, vitestVersion) {
       verifyScenario(directory, runner, scenario);
     }
     verifyCli(directory);
-    if (values.registry) npm(["audit", "signatures"], { cwd: directory, stdio: "inherit" });
+    if (values.registry) await npmInConsumer(directory, ["audit", "signatures"]);
     console.log(`Verified ${runner} consumer (Vitest ${vitestVersion}, Node ${process.versions.node})`);
   } finally {
     assert.equal(path.dirname(directory), temporaryRoot);
@@ -185,6 +195,6 @@ function verifyConsumer(runner, vitestVersion) {
   }
 }
 
-verifyConsumer("vitest", "4.1.12");
-verifyConsumer("vitest", currentVitest);
-verifyConsumer("jest", currentVitest);
+await verifyConsumer("vitest", "4.1.12");
+await verifyConsumer("vitest", currentVitest);
+await verifyConsumer("jest", currentVitest);

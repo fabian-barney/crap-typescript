@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { assertNoReleaseCollision, assertUnpublished, checkRunState, validateVersions, versionIncreased, waitForRequired } from "./release-lib.mjs";
 import { digest, packageBom, verifyManifest } from "./release-artifacts.mjs";
-import { verifyPublishedPackage } from "./release-registry.mjs";
+import { runWhenPublished, verifyPublishedPackage } from "./release-registry.mjs";
 
 test("stable versions increase numerically and reject malformed candidates", () => {
   assert.equal(versionIncreased("0.5.3", "1.0.0"), true);
@@ -132,6 +132,35 @@ test("partial version and install metadata wait for integrity without accepting 
     if (url.endsWith("/1.0.0")) return metadata;
     return { versions: { "1.0.0": { dist: { integrity: "wrong" } } } };
   } }), /install integrity mismatch/);
+});
+
+test("registry smoke commands wait only for versions of this release", async () => {
+  const manifests = [{ name: "@scope/cli", version: "1.0.0" }, { name: "@scope/cli-core", version: "1.0.0" }];
+  const npmError = (code, message) => Object.assign(new Error("Command failed"), {
+    stderr: `npm error code ${code}\nnpm error notarget ${message}\n` });
+  const missing = (spec) => npmError("ETARGET", `No matching version found for ${spec}.`);
+  const attempt = async (errors, attempts = 5) => {
+    let runs = 0;
+    let pauses = 0;
+    const result = await runWhenPublished(() => {
+      const error = errors[runs++];
+      if (error) throw error;
+      return "done";
+    }, manifests, { attempts, pause: async () => { pauses++; } }).catch((error) => error);
+    return { result, runs, pauses };
+  };
+
+  assert.deepEqual(await attempt([missing("@scope/cli@1.0.0"), missing("@scope/cli-core@^1.0.0")]),
+    { result: "done", runs: 3, pauses: 2 });
+
+  const delayed = missing("@scope/cli@1.0.0");
+  assert.deepEqual(await attempt([delayed, delayed, delayed], 2), { result: delayed, runs: 2, pauses: 1 });
+
+  for (const permanent of [missing("typescript@6.0.3"), missing("@scope/cli@1.0.01"), missing("@scope/cli-other@1.0.0"),
+    npmError("ERESOLVE", "No matching version found for @scope/cli@1.0.0."), npmError("EINTEGRITY", "wrong digest"),
+    new Error("1 package has an invalid registry signature")]) {
+    assert.deepEqual(await attempt([permanent]), { result: permanent, runs: 1, pauses: 0 });
+  }
 });
 
 test("SBOM re-rooting retains runtime closure, removes unrelated dev tools, and fails on missing nodes", () => {
