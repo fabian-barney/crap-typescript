@@ -64,8 +64,8 @@ export interface MethodDescriptor {
   complexity: number;
   bodySpan: SourceSpan;
   /**
-   * Parameter lists of every function-like node inside this body, except that of an arrow function whose only parameter
-   * is a plain name. Coverage counters located there (default values) belong to no function body. When absent, the
+   * Parameter lists of every function-like node inside this body, without the name when it is an arrow function's only,
+   * plain parameter. Coverage counters located there (default values) belong to no function body. When absent, the
    * structure is unknown and such counters cannot be excluded reliably.
    */
   nestedParameterSpans?: SourceSpan[];

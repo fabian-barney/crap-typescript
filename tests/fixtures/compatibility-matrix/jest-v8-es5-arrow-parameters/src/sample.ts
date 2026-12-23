@@ -17,3 +17,11 @@ export function plainParameter(flag: boolean): number[] {
 export function bareParameter(flag: boolean): number[] {
   return flag ? [2].map(x => x + 1) : [];
 }
+
+export function wrappedType(orders: { id: number }[]): number[] {
+  return orders.map(
+    (order: {
+      id: number;
+    }) => order.id
+  );
+}
