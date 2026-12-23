@@ -15,6 +15,10 @@ interface ExpectedMetric {
   /** Hand-computed CRAP score, compared at three decimals. */
   crapScore?: number | null;
   unknownReason?: string | null;
+  complexity?: number;
+  statementCoverage?: number | null;
+  /** Tells an excluded branch counter (`structural_na`) from a counted one that was hit (`measured`). */
+  branchStatus?: string;
 }
 
 interface CompatibilityCase {
@@ -31,6 +35,11 @@ interface CompatibilityCase {
 
 // File matching by suffix and across workspace packages exists only in analyzeProject.
 const ANALYZE_PROJECT_ONLY_FIXTURES = new Set(["workspace-project", "compatibility-matrix/ambiguous-suffix-coverage"]);
+
+interface IstanbulBranches {
+  branchMap: Record<string, { type: string; loc: { start: { line: number; column: number } } }>;
+  b: Record<string, number[]>;
+}
 
 interface CompatibilityMatrix {
   cases: CompatibilityCase[];
@@ -76,6 +85,33 @@ describe("compatibility matrix", () => {
   }
 });
 
+describe("parameter-defaults fixture", () => {
+  it("reports whether each default was used, so excluding the counters is what the matrix case verifies", () => {
+    const fixture = (...segments: string[]): string =>
+      readFileSync(repoPath("tests", "fixtures", "compatibility-matrix", "parameter-defaults", ...segments), "utf8");
+    const sourceLines = fixture("src", "sample.ts").split(/\r?\n/);
+    const report = JSON.parse(fixture("coverage", "coverage-final.json")) as Record<string, IstanbulBranches>;
+    const { branchMap, b } = report["src/sample.ts"]!;
+
+    const hitsByName = Object.entries(branchMap).map(([id, { type, loc }]) => {
+      const name = /^\w+/.exec(sourceLines[loc.start.line - 1]!.slice(loc.start.column))?.[0];
+      return [name, type, b[id]];
+    });
+
+    expect(hitsByName).toEqual([
+      ["topSimpleUsed", "default-arg", [1]],
+      ["topSimpleUnused", "default-arg", [0]],
+      ["topDestructuredUsed", "default-arg", [1]],
+      ["topDestructuredUnused", "default-arg", [0]],
+      ["nestedSimpleUsed", "default-arg", [1]],
+      ["nestedSimpleUnused", "default-arg", [0]],
+      ["nestedDestructuredUsed", "default-arg", [1]],
+      ["nestedDestructuredUnused", "default-arg", [0]],
+      ["bodyUnused", "default-arg", [0]]
+    ]);
+  });
+});
+
 describe("public API parity", () => {
   for (const testCase of matrix.cases.filter((candidate) => !ANALYZE_PROJECT_ONLY_FIXTURES.has(candidate.fixture))) {
     it(`attributes ${testCase.name} like analyzeProject`, async () => {
@@ -119,7 +155,10 @@ function toComparableMetric(metric: MethodMetrics, expected: ExpectedMetric | un
     ...(expected && "crapScore" in expected
       ? { crapScore: metric.crapScore === null ? null : Number(metric.crapScore.toFixed(3)) }
       : {}),
-    ...(expected && "unknownReason" in expected ? { unknownReason: metric.coverage.unknownReason } : {})
+    ...(expected && "unknownReason" in expected ? { unknownReason: metric.coverage.unknownReason } : {}),
+    ...(expected && "complexity" in expected ? { complexity: metric.complexity } : {}),
+    ...(expected && "statementCoverage" in expected ? { statementCoverage: metric.statementCoverage.percent } : {}),
+    ...(expected && "branchStatus" in expected ? { branchStatus: metric.branchCoverage.status } : {})
   };
 }
 

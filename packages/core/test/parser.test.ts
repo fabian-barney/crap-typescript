@@ -761,6 +761,28 @@ export function createHandlers() {
     expect(methods.filter((method) => method.displayName === "<assigned>")).toHaveLength(3);
   });
 
+  it("measures complexity on the body only, without parameter defaults", async () => {
+    const tempDir = await createTempDir("crap-parser-");
+    tempDirs.push(tempDir);
+    const filePath = path.join(tempDir, "sample.ts");
+    await writeFile(
+      filePath,
+      `type Input = { a?: number };
+export function parameterDefault(a = x ?? y, { b = x ? 1 : 2 } = {}) { return a + b; }
+export function bodyDefault(input: Input) { const { a = 1 } = input; return a; }
+export function bodyDefaultWithDecision(input: Input) { const { a = x ?? y } = input; return a; }
+`
+    );
+
+    const methods = await parseFileMethods(filePath);
+
+    expect(methods.map((method) => [method.displayName, method.complexity])).toEqual([
+      ["parameterDefault", 1],
+      ["bodyDefault", 1],
+      ["bodyDefaultWithDecision", 2]
+    ]);
+  });
+
   it("records the parameter lists of every function-like node nested in a body", async () => {
     const tempDir = await createTempDir("crap-parser-");
     tempDirs.push(tempDir);
