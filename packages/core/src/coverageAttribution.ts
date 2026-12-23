@@ -383,8 +383,9 @@ function attributeCounters(methods: AttributedMethod[], fileCoverage: FileCovera
 }
 
 /**
- * V8-based converters give a line the count of the innermost range that covers all of it. When the last line of a
- * multi-line function continues past the function's range, as in "};", it keeps the enclosing count instead. That line
+ * V8-based converters give a line the count of the last range that covers all of it, applying an enclosing function's
+ * ranges before those of the functions defined in it. When the last line of a multi-line function continues past the
+ * function's range, as in "};", no range of the function covers it, so it keeps the enclosing count instead. That line
  * then counts with the function's own call count, or not at all when no range over the whole function is reported.
  */
 function countedStatement(method: AttributedMethod, statement: StatementCoverageUnit): StatementCoverageUnit | null {
