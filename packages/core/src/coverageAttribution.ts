@@ -116,14 +116,23 @@ function isV8Report(
   return (
     fileCoverage.branches.some((branch) => branch.kind === V8_RANGE_KIND) ||
     methods.some((method, index) => ownV8Range(method.functionSpan, wholeFunctionSpans[index]!) !== null) ||
-    methods.some((method) => hasV8ClosingLineCounter(method.bodySpan, fileCoverage.statements))
+    (hasOnlyLineCounters(fileCoverage.statements) &&
+      methods.some((method) => hasV8ClosingLineCounter(method.bodySpan, fileCoverage.statements)))
+  );
+}
+
+/** v8-to-istanbul writes one counter per line, from column 0 to the line's known end, and no other statement. */
+function hasOnlyLineCounters(statements: StatementCoverageUnit[]): boolean {
+  return statements.every(
+    ({ span }) => span.startColumn === 0 && span.endLine === span.startLine && span.endColumn !== MAX_COLUMN
   );
 }
 
 /**
- * v8-to-istanbul counts every line from column 0 to its known end, so a closing line that continues past a multi-line
- * body, as in `});`, has a counter that starts in the body and ends after it. A statement from the syntax tree ends
- * where its body does, unless its end column is unknown.
+ * With line counters only, a closing line that continues past a multi-line body, as in `});`, has a counter that starts
+ * in the body and ends after it. A statement from the syntax tree ends where its body does, and source-mapped
+ * statements that do not, such as an ES5 class expression's `return`, come with statements that do not start at
+ * column 0.
  */
 function hasV8ClosingLineCounter(bodySpan: SourceSpan, statements: StatementCoverageUnit[]): boolean {
   return (
@@ -131,8 +140,6 @@ function hasV8ClosingLineCounter(bodySpan: SourceSpan, statements: StatementCove
     statements.some(
       ({ span }) =>
         span.startLine === bodySpan.endLine &&
-        span.startColumn === 0 &&
-        span.endColumn !== MAX_COLUMN &&
         comparePosition(span.endLine, span.endColumn, bodySpan.endLine, bodySpan.endColumn) > 0
     )
   );

@@ -749,35 +749,80 @@ export class Sign {
       expect(reasons(await parseSource(source), report)).toEqual([0]);
     });
 
-    const unindented = `export function pick(value: number): number {
-  const doubled = value * 2;
-LAST
-`;
-    const istanbulReport = (lastStatement: SourceSpan): FileCoverage => ({
-      functions: [
-        {
-          name: "pick",
-          span: { startLine: 1, startColumn: 0, endLine: 3, endColumn: lastStatement.startColumn + 17 },
-          spanSource: "loc"
-        }
-      ],
-      statements: [
-        { span: { startLine: 2, startColumn: 2, endLine: 2, endColumn: 28 }, hits: 0 },
-        { span: lastStatement, hits: 1 }
-      ],
-      branches: []
-    });
-
     it("never takes an Istanbul statement with an unknown end column for one", async () => {
-      const methods = await parseSource(unindented.replace("LAST", "return doubled; }"));
-      const unknownEnd = { startLine: 3, startColumn: 0, endLine: 3, endColumn: MAX_COLUMN };
-      expect(reasons(methods, istanbulReport(unknownEnd))).toEqual([50]);
+      // Every statement starts at column 0 on one line, but the last one's end column is unknown.
+      const methods = await parseSource(`export function pick(value: number): number {
+const doubled = value * 2;
+return doubled; }
+`);
+      const report: FileCoverage = {
+        functions: [
+          { name: "pick", span: { startLine: 1, startColumn: 0, endLine: 3, endColumn: 17 }, spanSource: "loc" }
+        ],
+        statements: [
+          { span: { startLine: 2, startColumn: 0, endLine: 2, endColumn: 26 }, hits: 0 },
+          { span: { startLine: 3, startColumn: 0, endLine: 3, endColumn: MAX_COLUMN }, hits: 1 }
+        ],
+        branches: []
+      };
+      expect(reasons(methods, report)).toEqual([50]);
     });
 
-    it("never takes a counter that does not start at column 0 for one", async () => {
-      const methods = await parseSource(unindented.replace("LAST", "  return doubled; }"));
-      const drifted = { startLine: 3, startColumn: 2, endLine: 3, endColumn: 20 };
-      expect(reasons(methods, istanbulReport(drifted))).toEqual([50]);
+    it("never takes a drifted Istanbul statement for one next to a multi-line statement", async () => {
+      // Every statement starts at column 0 with a known end, but the declaration spans three lines. The return
+      // statement's end drifts one column past the body, as Vitest's Istanbul provider reports trailing whitespace.
+      const methods = await parseSource(`export const pick = (value: number): number => {
+const doubled = value * 2;
+return doubled; };
+`);
+      const report: FileCoverage = {
+        functions: [
+          { name: "pick", span: { startLine: 1, startColumn: 20, endLine: 3, endColumn: 17 }, spanSource: "loc" }
+        ],
+        statements: [
+          { span: { startLine: 1, startColumn: 0, endLine: 3, endColumn: 18 }, hits: 1 },
+          { span: { startLine: 2, startColumn: 0, endLine: 2, endColumn: 26 }, hits: 0 },
+          { span: { startLine: 3, startColumn: 0, endLine: 3, endColumn: 18 }, hits: 1 }
+        ],
+        branches: []
+      };
+      expect(reasons(methods, report)).toEqual([50]);
+    });
+
+    it("never takes a source-mapped Istanbul statement on a closing line for one", async () => {
+      // ts-jest with an ES5 target and the Babel provider: `return class_1;` maps to the class's closing `};`.
+      const methods = await parseSource(`type Ctor<T = object> = new (...args: any[]) => T;
+
+export const Timestamped = <T extends Ctor>(Base: T) => class extends Base {
+  stamp = Date.now();
+};
+`);
+      const span = (startColumn: number, endLine: number, endColumn: number, startLine = 3) => ({
+        startLine,
+        startColumn,
+        endLine,
+        endColumn
+      });
+      const report: FileCoverage = {
+        functions: [
+          { name: "(anonymous_6)", span: span(51, 3, 70), spanSource: "loc", hits: 1 },
+          { name: "(anonymous_7)", span: span(56, 5, 1), spanSource: "loc", hits: 1 }
+        ],
+        statements: [
+          { span: span(27, 3, 70), hits: 1 },
+          { span: span(56, 3, MAX_COLUMN), hits: 1 },
+          { span: span(70, 3, 74), hits: 1 },
+          { span: span(2, 4, 21, 4), hits: 0 },
+          { span: span(0, 5, 2, 5), hits: 1 },
+          { span: span(13, 3, 27), hits: 1 }
+        ],
+        branches: []
+      };
+      expect(reasons(methods, report)).toEqual([75]);
+      // Without the statement whose end is unknown, the indented statements alone keep the report Istanbul's.
+      const knownEnds = report.statements.filter((statement) => statement.span.endColumn !== MAX_COLUMN);
+      const [percent] = reasons(methods, { ...report, statements: knownEnds });
+      expect(percent).toBeCloseTo(66.67, 2);
     });
   });
 
