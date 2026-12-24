@@ -134,11 +134,18 @@ function verifyCli(directory) {
 function npmInConsumer(directory, args) {
   if (!values.registry) return npm(args, { cwd: directory, stdio: "inherit" });
   return runWhenPublished(() => {
-    try {
-      return npm(args, { cwd: directory, stdio: ["inherit", "inherit", "pipe"] });
-    } catch (error) {
-      process.stderr.write(error.stderr ?? "");
-      throw error;
+    // Unlike execFileSync, spawnSync also returns stderr on success, so npm's warnings still reach the log.
+    const result = spawnSync(process.execPath, [process.env.npm_execpath, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ["inherit", "inherit", "pipe"]
+    });
+    process.stderr.write(result.stderr ?? "");
+    if (result.error) throw result.error;
+    if (result.status !== 0) {
+      const message = `npm ${args[0]} failed (${result.signal ?? result.status})`;
+      throw Object.assign(new Error(message), { stderr: result.stderr });
     }
   }, manifests);
 }
