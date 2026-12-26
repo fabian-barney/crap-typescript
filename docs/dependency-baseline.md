@@ -1,6 +1,6 @@
 # Runtime and dependency baseline
 
-Maintenance versions refreshed on 2026-12-19 for #252.
+Maintenance versions refreshed on 2026-12-26 for #272.
 
 Baseline updated on 2026-10-18 for [#233](https://github.com/fabian-barney/crap-typescript/issues/233),
 on top of the compatible-dependency update in PR #230. Historical changelog entries describe their original releases.
@@ -24,22 +24,23 @@ Those jobs consume built archives without installing the private workspace.
 
 ## Selected versions and compatibility decisions
 
-The table records resolved lockfile versions. Manifest caret ranges intentionally retain compatible
+The table records resolved lockfile versions and the separately pinned Cognitive CLI.
+Manifest caret ranges intentionally retain compatible
 minimums; their lower bounds are not claims about the version selected by a frozen install.
 
 | Component | Selected lockfile version |
 | ---------------------------------------------- | ------------------------------------------ |
 | npm / Node definitions                         | 12.2.3 / 22.20.8                           |
 | TypeScript                                     | 6.0.3                                      |
-| TOON / fast-xml-parser                         | 4.4.0 / 5.12.1                             |
-| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.4                      |
+| TOON / fast-xml-parser                         | 4.4.0 / 5.12.2                             |
+| Vitest / coverage-v8 / Vite                    | 5.1.2 / 5.1.2 / 8.4.6                      |
 | Jest / ts-jest                                 | 30.5.2 / 29.4.15                           |
-| ESLint / typescript-eslint                     | 10.17.0 / 8.76.0                           |
+| ESLint / typescript-eslint                     | 10.17.0 / 8.77.0                           |
 | Prettier / eslint-config-prettier / @eslint/js | 3.10.3 / 10.2.0 / 10.0.1                   |
-| Cognitive TypeScript gate                      | 1.0.0, retaining its native threshold of 8 |
+| Cognitive TypeScript gate                      | 1.1.2, retaining its native threshold of 8 |
 | setup-node                                     | 7.2.0, pinned to its immutable commit      |
 
-- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.76.0 requires
+- TypeScript 7.0.2 does not expose the compiler API used by the analyzer. typescript-eslint 8.77.0 requires
   TypeScript below 6.1, and ts-jest 29.4.15 requires below 7. Retain TypeScript 6 until the stable 7.1 API
   and the chosen tooling arrangement pass the investigation and regressions tracked in
   [#232](https://github.com/fabian-barney/crap-typescript/issues/232).
@@ -47,7 +48,7 @@ minimums; their lower bounds are not claims about the version selected by a froz
   prevent compilation against APIs unavailable on Node 22. Runtime tests cover all three supported lines.
 - The Vitest adapter peer range is `^4.0.0 || ^5.0.0`. Clean consumers test 4.1.12 and 5.1.2 with identically
   versioned coverage-v8 providers. Vite is installed explicitly; Vitest 5 makes it a required peer.
-- Vite 8.4.4 resolves Rolldown 1.5.1. Native Rolldown bindings cover every supported CI lane, and native
+- Vite 8.4.6 resolves Rolldown 1.6.0. Native Rolldown bindings cover every supported CI lane, and native
   validation passes. The optional `@rolldown/binding-wasm32-wasi` fallback is not supported: forced WASI tests
   on Windows still fail drive-letter config resolution.
 - Jest remains on major 30. Provider/runner installation and transformation belong to the consumer project.
